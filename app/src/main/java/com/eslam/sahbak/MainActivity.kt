@@ -73,9 +73,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.10"
+    private val versionName = "1.0.11"
     private var uiReady = false
     private var callMode = false
+    private var captionView: TextView? = null
+    private var ccOn = true
+    private var videoCharacter: CharacterView? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -467,6 +470,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         drawerHeader(t("الأدوات", "Tools"))
         drawerItem(t("اتكلم", "Talk")) { startListening() }
         drawerItem(if (callMode) t("📞 اقفل المكالمة الصوتية", "📞 End voice call") else t("📞 مكالمة صوتية مع رفيق", "📞 Voice call with Rafiq")) { toggleCallMode() }
+        drawerItem(t("📹 مكالمة فيديو مع رفيق", "📹 Video call with Rafiq")) { showVideoCall() }
         drawerItem(t("الصلاة", "Prayer times")) { handle("مواقيت الصلاة") }
         drawerItem(t("الطقس", "Weather")) { handle("الطقس") }
         drawerItem(t("الدولار", "Dollar rate")) { handle("سعر الدولار") }
@@ -917,12 +921,14 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
     private fun setMood(mood: Mood, status: String) {
         if (!uiReady) return
         character.mood = mood
+        videoCharacter?.mood = mood
         statusLine.text = status
     }
 
     private fun say(text: String, speak: Boolean = true, mood: Mood = Mood.HAPPY) {
         if (!uiReady) { if (speak && voiceOn) pendingSpeech = text; return }
         replyCard.text = text
+        captionView?.text = if (ccOn) text else ""
         bubble(text, mine = false)
         setMood(mood, "بيتكلم معاك")
         if (speak && voiceOn && !ttsReady) {
@@ -1155,6 +1161,51 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
         if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), 7)
+    }
+
+    /** شاشة مكالمة فيديو: روبوت متحرك مع النطق + ترجمة نصية + مايك/قفل/CC. */
+    private fun showVideoCall() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(Color.rgb(10, 25, 47)); setPadding(dp(20), dp(24), dp(20), dp(20))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        root.addView(TextView(this).apply {
+            text = "رفيق"; textSize = 26f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        })
+        val vc = CharacterView(this); videoCharacter = vc
+        root.addView(vc, LinearLayout.LayoutParams(dp(300), dp(300)).apply { setMargins(0, dp(16), 0, dp(8)) })
+        val caption = TextView(this).apply {
+            textSize = 19f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = rounded(Color.argb(160, 0, 0, 0), 14); setPadding(dp(16), dp(12), dp(16), dp(12))
+            text = "أهلًا بيك، أنا رفيق. دوس المايك واتكلم."
+        }
+        captionView = caption
+        root.addView(caption, LinearLayout.LayoutParams(-1, -2))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(20), 0, 0)
+        }
+        lateinit var dialog: AlertDialog
+        row.addView(Button(this).apply {
+            text = "🎤"; textSize = 24f; setTextColor(Color.WHITE); background = rounded(green, 40)
+            contentDescription = "المايك"
+            setOnClickListener { if (!callMode) toggleCallMode() else startListening() }
+        }, LinearLayout.LayoutParams(dp(76), dp(76)).apply { setMargins(dp(10), 0, dp(10), 0) })
+        row.addView(Button(this).apply {
+            text = "CC"; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; background = rounded(Color.DKGRAY, 40)
+            contentDescription = "الترجمة النصية"
+            setOnClickListener { ccOn = !ccOn; caption.visibility = if (ccOn) View.VISIBLE else View.INVISIBLE }
+        }, LinearLayout.LayoutParams(dp(76), dp(76)).apply { setMargins(dp(10), 0, dp(10), 0) })
+        row.addView(Button(this).apply {
+            text = "📞"; textSize = 24f; setTextColor(Color.WHITE); background = rounded(Color.rgb(200, 40, 40), 40)
+            contentDescription = "اقفل المكالمة"
+            setOnClickListener { if (callMode) toggleCallMode(); dialog.dismiss() }
+        }, LinearLayout.LayoutParams(dp(76), dp(76)).apply { setMargins(dp(10), 0, dp(10), 0) })
+        root.addView(row)
+        dialog = AlertDialog.Builder(this).setView(root).create()
+        dialog.setOnDismissListener { captionView = null; videoCharacter = null }
+        dialog.show()
+        if (!callMode) toggleCallMode()
     }
 
     /** مكالمة صوتية مستمرة: يسمع ويرد صوت بالمصري رايح جاي لحد ما يقفل. */
