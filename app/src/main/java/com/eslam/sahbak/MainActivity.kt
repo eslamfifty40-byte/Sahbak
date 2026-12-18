@@ -77,7 +77,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.14"
+    private val versionName = "1.0.15"
     private val OTP_URL = "https://wqfoeyxwofkabcpdvzzb.supabase.co/functions/v1/raseel-otp"
     private var uiReady = false
     private var callMode = false
@@ -731,10 +731,33 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
             visibility = View.GONE
             setOnClickListener {
                 val url = startUrl ?: "https://t.me/MqaswBot"
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                catch (e: Exception) {
+                val token = url.substringAfter("start=", "")
+                // بدائل فتح تليجرام: رابط التطبيق المباشر، ثم t.me، ثم أي متصفح
+                val candidates = mutableListOf<String>()
+                if (token.isNotEmpty() && token != url)
+                    candidates.add("tg://resolve?domain=MqaswBot&start=$token")
+                else candidates.add("tg://resolve?domain=MqaswBot")
+                candidates.add(url)
+                candidates.add("https://telegram.me/MqaswBot" +
+                    if (token.isNotEmpty() && token != url) "?start=$token" else "")
+                var opened = false
+                for (c in candidates) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        opened = true; break
+                    } catch (e: Exception) { }
+                }
+                if (!opened) {
                     status.setTextColor(Color.rgb(200, 40, 40))
-                    status.text = t("مش قادر أفتح تليجرام، اتأكد إنه متثبت عندك.", "Could not open Telegram.")
+                    status.text = t(
+                        "مش قادر أفتح تليجرام من هنا. افتح تليجرام بنفسك ودوّر على MqaswBot وابعت «ابدأ»، والكود هيوصلك هناك.",
+                        "Open Telegram yourself, search MqaswBot and send Start.")
+                } else {
+                    status.setTextColor(green)
+                    status.text = t(
+                        "فتحتلك بوت رسيل على تليجرام، دوس Start / ابدأ وهيوصلك الكود هناك. ارجع هنا واكتبه.",
+                        "Press Start in the bot, then enter the code here.")
                 }
             }
         }
