@@ -630,34 +630,41 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun evalExpr(s: String): Double {
         var pos = 0
         fun peek(): Char? = s.getOrNull(pos)
-        fun parseExpr(): Double {
+        lateinit var parseExpr: () -> Double
+        lateinit var parseTerm: () -> Double
+        lateinit var parseFactor: () -> Double
+        parseExpr = {
             var v = parseTerm()
             while (peek() == '+' || peek() == '-') {
                 val op = s[pos++]
                 val rhs = parseTerm()
                 v = if (op == '+') v + rhs else v - rhs
             }
-            return v
+            v
         }
-        fun parseTerm(): Double {
+        parseTerm = {
             var v = parseFactor()
             while (peek() == '*' || peek() == '/') {
                 val op = s[pos++]
                 val rhs = parseFactor()
                 v = if (op == '*') v * rhs else v / rhs
             }
-            return v
+            v
         }
-        fun parseFactor(): Double {
-            if (peek() == '(') {
-                pos++; val v = parseExpr()
-                if (peek() == ')') pos++
-                return v
+        parseFactor = {
+            when {
+                peek() == '(' -> {
+                    pos++; val v = parseExpr()
+                    if (peek() == ')') pos++
+                    v
+                }
+                peek() == '-' -> { pos++; -parseFactor() }
+                else -> {
+                    val start = pos
+                    while (peek()?.let { it.isDigit() || it == '.' } == true) pos++
+                    s.substring(start, pos).toDouble()
+                }
             }
-            if (peek() == '-') { pos++; return -parseFactor() }
-            val start = pos
-            while (peek()?.let { it.isDigit() || it == '.' } == true) pos++
-            return s.substring(start, pos).toDouble()
         }
         val result = parseExpr()
         if (pos != s.length) throw IllegalArgumentException("bad")
