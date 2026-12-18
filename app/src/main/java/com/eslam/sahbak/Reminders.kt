@@ -85,7 +85,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
-                NotificationChannel("reminders", "تذكيرات صاحبك", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel("reminders", "تذكيرات رفيق", NotificationManager.IMPORTANCE_HIGH)
             )
         }
         val full = Intent(context, ReminderActivity::class.java).apply {
@@ -98,7 +98,7 @@ class ReminderReceiver : BroadcastReceiver() {
         )
         val notif = NotificationCompat.Builder(context, "reminders")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("صاحبك بيفكّرك")
+            .setContentTitle("رفيق بيفكّرك")
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)

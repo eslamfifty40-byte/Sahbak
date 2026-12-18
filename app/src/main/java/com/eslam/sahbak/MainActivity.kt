@@ -25,6 +25,11 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.ImageView
+import android.widget.VideoView
+import android.widget.MediaController
+import android.graphics.BitmapFactory
+import java.net.URLEncoder
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,10 +43,10 @@ import kotlin.math.roundToInt
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
-    private val green = Color.rgb(14, 90, 76)
-    private val cream = Color.rgb(255, 246, 232)
+    private val green = Color.rgb(8, 92, 168)
+    private val cream = Color.rgb(234, 246, 255)
     private val ink = Color.rgb(34, 48, 58)
-    private val orange = Color.rgb(232, 134, 46)
+    private val orange = Color.rgb(0, 170, 220)
 
     private lateinit var character: CharacterView
     private lateinit var greeting: TextView
@@ -56,6 +61,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var voiceOn = true
+    private var updateShown = false
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
@@ -75,8 +81,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         refreshRemindersCard()
         fetchTemperatureChip()
         val name = prefs.getString("name", null)
-        val hello = if (name != null) "أهلًا بيك يا $name، أنا صاحبك. قولّي أقدر أساعدك في ايه؟"
-            else "أهلًا بيك، أنا صاحبك. قولّي اسمك الأول، وبعدين اطلب اللي انت عاوزه."
+        val hello = if (name != null) "أهلًا بيك يا $name، أنا رفيق. قولّي أقدر أساعدك في ايه؟"
+            else "أهلًا بيك، أنا رفيق. قولّي اسمك الأول، وبعدين اطلب اللي انت عاوزه."
         say(hello, speak = false)
         checkUpdate()
     }
@@ -160,6 +166,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tool("حاسبة") { showCalculator() }
         tool("ملاحظات") { showNotes() }
         tool("صحة") { startActivity(Intent(this, HealthActivity::class.java)) }
+        tool("صور") { showImages() }
+        tool("فيديو") { pickVideo() }
         root.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(tools)
@@ -227,7 +235,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(inputRow)
 
         root.addView(TextView(this).apply {
-            text = "صاحبك — الإصدار $versionName"
+            text = "رفيق — الإصدار $versionName"
             textSize = 13f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(8))
         })
@@ -239,7 +247,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val name = prefs.getString("name", null)
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val salutation = if (hour < 12) "صباح الخير" else "مساء الخير"
-        greeting.text = if (name != null) "$salutation يا $name" else "$salutation، أنا صاحبك"
+        greeting.text = if (name != null) "$salutation يا $name" else "$salutation، أنا رفيق"
     }
 
     private fun refreshRemindersCard() {
@@ -382,6 +390,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 Brain.containsAny(n, "مواقيت الصلاه", "الصلاه", "اصلي", "الاذان", "الفجر", "المغرب امتى") -> fetchPrayer()
                 Brain.containsAny(n, "الطقس", "الجو", "الحراره", "هتمطر") -> fetchWeather()
                 Brain.containsAny(n, "الدولار", "سعر الدولار") -> fetchDollar()
+                Brain.containsAny(n, "ارسم", "اعمل صوره", "صوره", "صور") -> askImagePrompt(raw)
+                Brain.containsAny(n, "فيديو", "شغل فيديو") -> { say("اختار فيديو من موبايلك وهشغلهولك جوه البرنامج$call."); pickVideo() }
                 Brain.containsAny(n, "صحه", "اسعافات", "اختناق", "نزيف", "حروق", "اغماء", "تشنج", "كسر", "عقرب", "تسمم", "ضربه شمس", "جفاف", "حساسيه", "انعاش") -> {
                     say("فتحتلك سكشن الصحة$call، اختار الحالة وهتلاقي الخطوات. ولو طارئ اتصل بـ123 فورًا.")
                     startActivity(Intent(this, HealthActivity::class.java))
@@ -406,7 +416,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     say("أنا تمام$call، مبسوط إني بكلمك." + if (like != null) " لسه بتحب $like؟" else " قولّي أقدر أساعدك في ايه النهاردة؟")
                 }
                 Brain.containsAny(n, "انت مين", "اسمك ايه") ->
-                    say("أنا صاحبك$call، مساعدك الشخصي على موبايلك. بفكرك في الميعاد، وبقولك الصلاة والطقس والدولار، وبفتحلك التطبيقات، وعندي سكشن صحة للإسعافات الأولية.")
+                    say("أنا رفيق$call، مساعدك الشخصي على موبايلك. بفكرك في الميعاد، وبقولك الصلاة والطقس والدولار، وبفتحلك التطبيقات، وعندي سكشن صحة للإسعافات الأولية.")
                 Brain.containsAny(n, "تقدر تعمل ايه", "بتعمل ايه", "ساعدني", "مساعده") ->
                     say("جرّب تقولّي$call: فكرني بعد ١٠ دقايق اشرب ميه، أو مواقيت الصلاة، أو الطقس، أو سعر الدولار، أو افتح واتساب، أو افتح الصحة. وتقدر تكلمني بصوتك من زرار اتكلم.")
                 Brain.containsAny(n, "الساعه كام", "الساعه دلوقتي", "الوقت") -> {
@@ -454,7 +464,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (!am.canScheduleExactAlarms()) {
                 AlertDialog.Builder(this)
                     .setTitle("عشان التذكير يرن في ميعاده بالظبط")
-                    .setMessage("اسمح لصاحبك بالمنبهات الدقيقة من الإعدادات، وده مرة واحدة بس.")
+                    .setMessage("اسمح لرفيق بالمنبهات الدقيقة من الإعدادات، وده مرة واحدة بس.")
                     .setPositiveButton("افتح الإعدادات") { _, _ ->
                         try {
                             startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
@@ -513,7 +523,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             try {
                 val conn = URL(url).openConnection() as HttpURLConnection
                 conn.connectTimeout = 12000; conn.readTimeout = 12000
-                conn.setRequestProperty("User-Agent", "Sahbak/1.0")
+                conn.setRequestProperty("User-Agent", "Rafiq/1.0")
                 val text = conn.inputStream.bufferedReader().readText()
                 val json = JSONObject(text)
                 handler.post { onOk(json) }
@@ -674,6 +684,91 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .show()
     }
 
+
+    // ---------- الصور والفيديو ----------
+    private fun showImages() {
+        val options = arrayOf("ارسملي صورة جديدة", "افتح صورة من موبايلي")
+        AlertDialog.Builder(this).setTitle("الصور").setItems(options) { _, which ->
+            if (which == 0) askImagePrompt("") else pickImage()
+        }.show()
+    }
+
+    private fun askImagePrompt(raw: String) {
+        val cleaned = raw.replace("ارسملي", "").replace("ارسم", "").replace("اعمل صورة", "")
+            .replace("صورة", "").trim()
+        if (cleaned.length >= 3) { generateImage(cleaned); return }
+        val field = EditText(this).apply { hint = "عاوز صورة ايه؟ زي: قطة لابسة نضارة"; textSize = 18f }
+        AlertDialog.Builder(this).setTitle("ارسملي صورة").setView(field)
+            .setPositiveButton("ارسم") { _, _ ->
+                val prompt = field.text.toString().trim()
+                if (prompt.isNotEmpty()) generateImage(prompt)
+            }.setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun generateImage(prompt: String) {
+        say("برسمهالك دلوقتي، ثواني…", speak = false, mood = Mood.THINKING)
+        Thread {
+            try {
+                val url = "https://image.pollinations.ai/prompt/" +
+                    URLEncoder.encode(prompt, "UTF-8") + "?width=1024&height=1024&nologo=true"
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 20000; conn.readTimeout = 90000
+                conn.instanceFollowRedirects = true
+                val bytes = conn.inputStream.readBytes()
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                handler.post {
+                    if (bmp == null) say("الصورة مكملتش، جرّب تاني.")
+                    else {
+                        val iv = ImageView(this).apply {
+                            setImageBitmap(bmp); adjustViewBounds = true
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                        }
+                        AlertDialog.Builder(this).setTitle(prompt).setView(iv)
+                            .setPositiveButton("تمام", null).show()
+                        say("خلصت الصورة، شوفها قدامك.", mood = Mood.HAPPY)
+                    }
+                }
+            } catch (e: Exception) {
+                handler.post { say("مش قادر أرسم دلوقتي، اتأكد من النت وجرّب تاني.") }
+            }
+        }.start()
+    }
+
+    private fun pickImage() {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+        try { startActivityForResult(intent, 41) } catch (e: Exception) { say("مش قادر أفتح الصور دلوقتي.") }
+    }
+
+    private fun pickVideo() {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "video/*" }
+        try { startActivityForResult(intent, 42) } catch (e: Exception) { say("مش قادر أفتح الفيديوهات دلوقتي.") }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        if (requestCode == 41) {
+            val iv = ImageView(this).apply {
+                setImageURI(uri); adjustViewBounds = true
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            AlertDialog.Builder(this).setTitle("الصورة").setView(iv)
+                .setPositiveButton("تمام", null).show()
+            say("دي صورتك، معروضة جوه البرنامج.", mood = Mood.HAPPY)
+        } else if (requestCode == 42) {
+            val vv = VideoView(this)
+            vv.setVideoURI(uri)
+            vv.setMediaController(MediaController(this).apply { setAnchorView(vv) })
+            val dialog = AlertDialog.Builder(this).setTitle("الفيديو").setView(vv)
+                .setPositiveButton("اقفل") { _, _ -> vv.stopPlayback() }.create()
+            dialog.setOnShowListener { vv.start() }
+            dialog.show()
+            say("بشغلك الفيديو جوه البرنامج.", mood = Mood.HAPPY)
+        }
+    }
+
     // ---------- التحديث من جوه البرنامج ----------
     private fun checkUpdate() {
         fetchJson(
@@ -687,12 +782,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         val a = assets.getJSONObject(i)
                         if (a.optString("name").endsWith(".apk")) apkUrl = a.optString("browser_download_url")
                     }
-                    if (apkUrl.isNotEmpty()) {
+                    if (apkUrl.isNotEmpty() && !updateShown) {
+                        updateShown = true
                         AlertDialog.Builder(this)
                             .setTitle("يوجد تحديث جديد $tag")
-                            .setMessage("في نسخة أحدث من صاحبك. حدّث دلوقتي من جوه البرنامج؟")
+                            .setMessage("في نسخة أحدث من رفيق. حدّث دلوقتي من جوه البرنامج؟")
                             .setPositiveButton("حدّث دلوقتي") { _, _ -> downloadUpdate(apkUrl) }
-                            .setNegativeButton("بعدين", null)
+                            .setCancelable(false)
                             .show()
                     }
                 }
@@ -709,7 +805,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 conn.connectTimeout = 15000; conn.readTimeout = 60000
                 conn.instanceFollowRedirects = true
                 val total = conn.contentLength.toLong()
-                val file = File(cacheDir, "Sahbak-update.apk")
+                val file = File(cacheDir, "Rafiq-update.apk")
                 conn.inputStream.use { inputStream ->
                     file.outputStream().use { out ->
                         val buffer = ByteArray(64 * 1024)
@@ -747,6 +843,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onResume()
         refreshGreeting()
         refreshRemindersCard()
+        checkUpdate()
     }
 
     override fun onDestroy() {

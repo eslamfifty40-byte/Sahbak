@@ -49,7 +49,7 @@ class ReminderActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(character, LinearLayout.LayoutParams(-1, (260 * resources.displayMetrics.density).toInt()))
 
         root.addView(TextView(this).apply {
-            text = "صاحبك بيفكّرك"
+            text = "رفيق بيفكّرك"
             textSize = 26f; setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
         })
