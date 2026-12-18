@@ -27,6 +27,10 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.ImageView
+import android.widget.ArrayAdapter
+import android.widget.ListView
+import android.text.Editable
+import android.text.TextWatcher
 import android.widget.VideoView
 import android.widget.MediaController
 import android.graphics.BitmapFactory
@@ -73,7 +77,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.12"
+    private val versionName = "1.0.13"
+    private val OTP_URL = "https://wqfoeyxwofkabcpdvzzb.supabase.co/functions/v1/raseel-otp"
     private var uiReady = false
     private var callMode = false
     private var captionView: TextView? = null
@@ -89,7 +94,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         voiceOn = prefs.getBoolean("voice_on", true)
         tts = TextToSpeech(this, this)
-        if (!prefs.getBoolean("logged_in", false)) { showLoginGate(); checkUpdate(); return }
+        if (!prefs.getBoolean("logged_in", false) || !prefs.getBoolean("verified", false)) { showLoginGate(); checkUpdate(); return }
         startMain()
     }
 
@@ -114,7 +119,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (prefs.getBoolean("logged_in", false)) handleWakeIntent(intent)
+        if (prefs.getBoolean("logged_in", false) && prefs.getBoolean("verified", false)) handleWakeIntent(intent)
     }
 
     private fun handleWakeIntent(intent: Intent?) {
@@ -244,13 +249,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         titleCol.addView(statusLine)
         topBar.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
-        topBar.addView(Button(this).apply {
-            text = "☰"; textSize = 24f; setTextColor(green)
-            typeface = Typeface.DEFAULT_BOLD
-            background = rounded(Color.WHITE, 16)
-            contentDescription = t("القائمة", "Menu")
-            setOnClickListener { openDrawer() }
-        }, LinearLayout.LayoutParams(dp(54), dp(48)))
         tempChip = TextView(this).apply {
             text = t("القاهرة …", "Cairo …")
             textSize = 15f; setTextColor(green); typeface = Typeface.DEFAULT_BOLD
@@ -258,6 +256,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(14), dp(8), dp(14), dp(8))
         }
         topBar.addView(tempChip)
+        // الثلاث شرط على الحرف شمال بعد القاهرة
+        topBar.addView(Button(this).apply {
+            text = "☰"; textSize = 24f; setTextColor(green)
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(Color.WHITE, 16)
+            contentDescription = t("القائمة", "Menu")
+            setOnClickListener { openDrawer() }
+        }, LinearLayout.LayoutParams(dp(54), dp(48)).apply { marginStart = dp(6) })
         root.addView(topBar)
 
 
@@ -631,28 +637,32 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
 
     // ---------- تسجيل الدخول والصفحة الشخصية واللغة ----------
 
-    /** شاشة تسجيل دخول/إنشاء حساب برقم التليفون قبل الدخول، والجلسة ثابتة بعدها. */
+    /** شاشة تسجيل دخول/إنشاء حساب: رقم + كل البلاد، كود على تليجرام من بوت رسيل، جلسة ثابتة. */
     private fun showLoginGate() {
+        var country = Countries.byIso(prefs.getString("country_iso", "EG"))
+        var pendingPhone: String? = null
+        var startUrl: String? = null
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER_HORIZONTAL
             setBackgroundColor(cream)
-            setPadding(dp(28), dp(40), dp(28), dp(28))
+            setPadding(dp(28), dp(36), dp(28), dp(28))
         }
         root.addView(ImageView(this).apply {
             setImageResource(R.drawable.rafiq)
             scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(dp(150), dp(150)))
+        }, LinearLayout.LayoutParams(dp(140), dp(140)))
         root.addView(TextView(this).apply {
             text = t("أهلًا بيك في رفيق", "Welcome to Rafiq")
             textSize = 26f; setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
+            gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4))
         })
         root.addView(TextView(this).apply {
-            text = t("سجّل دخولك أو اعمل حساب جديد برقم موبايلك", "Log in or create an account with your mobile number")
+            text = t("سجّل دخولك أو اعمل حساب جديد برقم موبايلك، والكود هيوصلك على تليجرام",
+                "Log in or create an account; the code arrives on Telegram")
             textSize = 16f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(20))
+            setPadding(0, 0, 0, dp(16))
         })
         val nameField = EditText(this).apply {
             hint = t("اسمك", "Your name"); textSize = 18f
@@ -660,37 +670,149 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
             setText(prefs.getString("name", "") ?: "")
         }
         root.addView(nameField, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(6), 0, dp(6)) })
+        val countryBtn = Button(this).apply {
+            textSize = 17f; setTextColor(ink)
+            background = rounded(Color.WHITE, 14)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(dp(16), 0, dp(16), 0)
+        }
+        fun refreshCountry() {
+            countryBtn.text = (if (lang == "en") country.nameEn else country.nameAr) +
+                "  ${country.dial}  ▾"
+        }
+        refreshCountry()
+        countryBtn.setOnClickListener {
+            showCountryPicker(country) { picked ->
+                country = picked
+                prefs.edit().putString("country_iso", picked.iso).apply()
+                refreshCountry()
+            }
+        }
+        root.addView(countryBtn, LinearLayout.LayoutParams(-1, dp(56)).apply { setMargins(0, dp(6), 0, dp(6)) })
         val phoneField = EditText(this).apply {
-            hint = t("رقم الموبايل (مثال: 01xxxxxxxxx)", "Mobile number")
+            hint = t("رقم الموبايل بدون كود الدولة", "Mobile number without country code")
             textSize = 18f; inputType = android.text.InputType.TYPE_CLASS_PHONE
             background = rounded(Color.WHITE, 14); setPadding(dp(16), dp(14), dp(16), dp(14))
-            setText(prefs.getString("phone", "") ?: "")
+            val saved = prefs.getString("phone", "") ?: ""
+            setText(if (saved.startsWith(country.dial)) saved.removePrefix(country.dial) else saved)
         }
         root.addView(phoneField, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(6), 0, dp(6)) })
-        val error = TextView(this).apply {
-            textSize = 15f; setTextColor(Color.rgb(200, 40, 40)); gravity = Gravity.CENTER
+        val status = TextView(this).apply {
+            textSize = 15f; setTextColor(green); gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.3f)
         }
-        root.addView(error)
-        root.addView(Button(this).apply {
-            text = t("دخول / إنشاء حساب", "Log in / Create account")
+        root.addView(status)
+        val codeField = EditText(this).apply {
+            hint = t("كود التحقق (6 أرقام)", "Verification code (6 digits)")
+            textSize = 20f; gravity = Gravity.CENTER
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            background = rounded(Color.WHITE, 14); setPadding(dp(16), dp(14), dp(16), dp(14))
+            visibility = View.GONE
+        }
+        root.addView(codeField, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(10), 0, dp(6)) })
+        val verifyBtn = Button(this).apply {
+            text = t("تأكيد الكود ودخول", "Verify code and enter")
             textSize = 19f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
             background = rounded(green, 16)
+            visibility = View.GONE
+        }
+        root.addView(verifyBtn, LinearLayout.LayoutParams(-1, dp(60)).apply { setMargins(0, dp(8), 0, dp(8)) })
+        val openBotBtn = Button(this).apply {
+            text = t("افتح بوت رسيل على تليجرام وابعت «ابدأ»", "Open the Raseel bot on Telegram and send Start")
+            textSize = 17f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            background = rounded(orange, 16)
+            visibility = View.GONE
             setOnClickListener {
-                val phone = phoneField.text.toString().trim().filter { it.isDigit() || it == '+' }
-                val nm = nameField.text.toString().trim()
-                if (phone.filter { it.isDigit() }.length < 10) {
-                    error.text = t("اكتب رقم موبايل كامل وجرّب تاني", "Enter a full mobile number")
-                    return@setOnClickListener
+                val url = startUrl ?: "https://t.me/MqaswBot"
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                catch (e: Exception) {
+                    status.setTextColor(Color.rgb(200, 40, 40))
+                    status.text = t("مش قادر أفتح تليجرام، اتأكد إنه متثبت عندك.", "Could not open Telegram.")
                 }
-                prefs.edit().putString("phone", phone)
-                    .apply { if (nm.isNotEmpty()) putString("name", nm) }
-                    .putBoolean("logged_in", true).apply()
-                startMain()
             }
-        }, LinearLayout.LayoutParams(-1, dp(60)).apply { setMargins(0, dp(14), 0, dp(10)) })
+        }
+        root.addView(openBotBtn, LinearLayout.LayoutParams(-1, dp(56)).apply { setMargins(0, dp(4), 0, dp(8)) })
+        val sendBtn = Button(this).apply {
+            text = t("ابعت الكود على تليجرام", "Send the code on Telegram")
+            textSize = 19f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            background = rounded(green, 16)
+        }
+        root.addView(sendBtn, LinearLayout.LayoutParams(-1, dp(60)).apply { setMargins(0, dp(10), 0, dp(10)) })
+        sendBtn.setOnClickListener {
+            val phone = Countries.toE164(country, phoneField.text.toString())
+            if (phone == null) {
+                status.setTextColor(Color.rgb(200, 40, 40))
+                status.text = t("اكتب رقم موبايل كامل واتأكد من الدولة، وجرّب تاني.", "Enter a full mobile number.")
+                return@setOnClickListener
+            }
+            pendingPhone = phone
+            sendBtn.isEnabled = false
+            status.setTextColor(green)
+            status.text = t("ثانية واحدة، بجهّز الكود…", "Preparing your code…")
+            postJson(OTP_URL, JSONObject().put("action", "tg_prepare").put("phone", phone),
+                { json ->
+                    sendBtn.isEnabled = true
+                    startUrl = json.optString("start_url").ifEmpty { null }
+                    codeField.visibility = View.VISIBLE
+                    verifyBtn.visibility = View.VISIBLE
+                    openBotBtn.visibility = View.VISIBLE
+                    sendBtn.text = t("ابعت كود جديد", "Send a new code")
+                    status.text = t(
+                        "دوس الزرار البرتقاني، هيفتح بوت رسيل على تليجرام، دوس Start / ابدأ وهيوصلك الكود هناك. ارجع هنا واكتبه. الكود صالح 10 دقايق.",
+                        "Tap the orange button, press Start in the bot, then enter the code here. Valid 10 minutes.")
+                    openBotBtn.performClick()
+                },
+                { err ->
+                    sendBtn.isEnabled = true
+                    status.setTextColor(Color.rgb(200, 40, 40))
+                    status.text = when (err) {
+                        "rate_limited" -> t("استنى دقيقة قبل ما تطلب كود جديد.", "Wait a minute before requesting a new code.")
+                        "invalid_phone" -> t("الرقم مش مظبوط، راجعه وجرّب تاني.", "Check the number and try again.")
+                        else -> t("مش قادر أوصل للسيرفر دلوقتي، اتأكد من النت وجرّب تاني.", "Could not reach the server.")
+                    }
+                })
+        }
+        verifyBtn.setOnClickListener {
+            val phone = pendingPhone ?: Countries.toE164(country, phoneField.text.toString())
+            val code = codeField.text.toString().trim().filter { it.isDigit() }
+            if (phone == null || code.length != 6) {
+                status.setTextColor(Color.rgb(200, 40, 40))
+                status.text = t("اكتب الكود 6 أرقام زي ما وصلك على تليجرام.", "Enter the 6-digit code.")
+                return@setOnClickListener
+            }
+            verifyBtn.isEnabled = false
+            status.setTextColor(green)
+            status.text = t("ثانية واحدة، بتأكد من الكود…", "Verifying…")
+            val nm = nameField.text.toString().trim()
+            postJson(OTP_URL,
+                JSONObject().put("action", "verify").put("phone", phone)
+                    .put("code", code).put("name", nm),
+                { json ->
+                    prefs.edit()
+                        .putString("phone", phone)
+                        .putString("country_iso", country.iso)
+                        .apply { if (nm.isNotEmpty()) putString("name", nm) }
+                        .putString("session_token", json.optString("session_token"))
+                        .putString("own_code", json.optString("own_code"))
+                        .putBoolean("logged_in", true)
+                        .putBoolean("verified", true)
+                        .apply()
+                    startMain()
+                },
+                { err ->
+                    verifyBtn.isEnabled = true
+                    status.setTextColor(Color.rgb(200, 40, 40))
+                    status.text = when (err) {
+                        "wrong_code" -> t("الكود غلط، راجعه من تليجرام وجرّب تاني.", "Wrong code.")
+                        "code_expired" -> t("الكود انتهى، دوس «ابعت كود جديد».", "Code expired; request a new one.")
+                        "too_many_attempts" -> t("محاولات كتير، استنى واطلب كود جديد.", "Too many attempts.")
+                        else -> t("مش قادر أوصل للسيرفر دلوقتي، اتأكد من النت وجرّب تاني.", "Could not reach the server.")
+                    }
+                })
+        }
         root.addView(TextView(this).apply {
-            text = t("كود التحقق هيوصلك على تليجرام من بوت رفيق أول ما يجهز البوت المنفصل؛ لحد ما يجهز حسابك محفوظ على موبايلك وجلسة دخولك ثابتة، ومش هنعمل كود شكلي.",
-                "The verification code will arrive on Telegram from the Rafiq bot once it is ready; until then your account is saved on your phone with a persistent session — no fake code.")
+            text = t("الكود بيوصلك من بوت رسيل على تليجرام، والبرنامج مجاني تماماً ومحدش هيطلب منك فلوس. جلستك هتفضل ثابتة ومش هتخرج غير لو دوست تسجيل خروج بنفسك.",
+                "The code comes from the Raseel bot on Telegram. Rafiq is completely free; your session stays until you log out.")
             textSize = 14f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
             setLineSpacing(0f, 1.3f)
         })
@@ -702,8 +824,70 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
         setContentView(ScrollView(this).apply { setBackgroundColor(cream); addView(root) })
     }
 
+    private fun showCountryPicker(current: Country, onPick: (Country) -> Unit) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val search = EditText(this).apply {
+            hint = t("دوّر باسم البلد أو الكود… مثال: مصر أو +20", "Search by country or code…")
+            textSize = 17f
+        }
+        box.addView(search)
+        var shown = Countries.all
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
+            shown.map { it.label(lang != "en") }.toMutableList())
+        val list = ListView(this).apply { this.adapter = adapter }
+        box.addView(list, LinearLayout.LayoutParams(-1, dp(420)))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(t("اختار الدولة", "Choose country"))
+            .setView(box)
+            .setNegativeButton(t("إلغاء", "Cancel"), null)
+            .create()
+        list.setOnItemClickListener { _, _, pos, _ ->
+            onPick(shown[pos]); dialog.dismiss()
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                shown = Countries.search(s?.toString() ?: "")
+                adapter.clear()
+                adapter.addAll(shown.map { it.label(lang != "en") })
+                adapter.notifyDataSetChanged()
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        dialog.show()
+        val idx = shown.indexOfFirst { it.iso == current.iso }
+        if (idx >= 0) list.setSelection(idx)
+    }
+
+    private fun postJson(url: String, body: JSONObject,
+                         onOk: (JSONObject) -> Unit, onErr: (String) -> Unit) {
+        Thread {
+            try {
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.connectTimeout = 15000; conn.readTimeout = 20000
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.setRequestProperty("User-Agent", "Rafiq/$versionName")
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                val text = stream?.bufferedReader()?.readText() ?: ""
+                val json = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
+                handler.post {
+                    if (conn.responseCode in 200..299 && json.optBoolean("ok", false)) onOk(json)
+                    else onErr(json.optString("error", "server_error"))
+                }
+            } catch (e: Exception) {
+                handler.post { onErr("network") }
+            }
+        }.start()
+    }
+
     private fun logout() {
-        prefs.edit().putBoolean("logged_in", false).apply()
+        prefs.edit().putBoolean("logged_in", false).putBoolean("verified", false).remove("session_token").apply()
         try { stopService(Intent(this, WakeService::class.java)) } catch (e: Exception) { }
         prefs.edit().putBoolean("wake_on", false).apply()
         recreate()
@@ -719,14 +903,14 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
         AlertDialog.Builder(this)
             .setTitle(t("تسجيل الدخول برقم التليفون", "Log in with phone number"))
             .setMessage(t(
-                "اكتب رقمك واحفظه هنا، وكود التحقق هيوصلك على تليجرام من بوت رفيق أول ما يجهز البوت المنفصل. لحد ما يجهز، بياناتك محفوظة على موبايلك ومش هنعمل تسجيل شكلي.",
+                "اكتب رقمك واحفظه هنا، وكود التحقق هيوصلك على تليجرام من بوت رسيل من شاشة تسجيل الدخول.",
                 "Save your number here; the verification code will arrive on Telegram from the Rafiq bot once it is ready. Until then your data stays on your phone — no fake login."))
             .setView(phoneField)
             .setPositiveButton(t("احفظ الرقم", "Save number")) { _, _ ->
                 val phone = phoneField.text.toString().trim()
                 if (phone.length >= 10) {
                     prefs.edit().putString("phone", phone).apply()
-                    say("حفظت رقمك يا ${prefs.getString("name", "صاحبي")}، وأول ما بوت رفيق يجهز الكود هيوصلك على تليجرام.")
+                    say("حفظت رقمك يا ${prefs.getString("name", "صاحبي")}، والكود هيوصلك على تليجرام من بوت رسيل.")
                 } else say("الرقم قصير، اكتبه كامل وجرّب تاني.", speak = false)
             }
             .setNeutralButton(t("الصفحة الشخصية", "Profile")) { _, _ -> showProfile() }

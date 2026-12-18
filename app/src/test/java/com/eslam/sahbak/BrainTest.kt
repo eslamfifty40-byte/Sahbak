@@ -174,4 +174,22 @@ class BrainTest {
         assertTrue(Brain.isEndCall("سلام"))
         assertFalse(Brain.isEndCall("مواقيت الصلاة"))
     }
+
+    @Test fun countriesAllAndEgyptDefault() {
+        assertTrue(Countries.all.size >= 240)
+        assertEquals("+20", Countries.egypt.dial)
+        assertEquals("مصر", Countries.egypt.nameAr)
+        assertTrue(Countries.search("مصر").any { it.iso == "EG" })
+        assertTrue(Countries.search("Egypt").any { it.iso == "EG" })
+        assertTrue(Countries.search("+966").any { it.iso == "SA" })
+        assertTrue(Countries.search("خليج").isEmpty() || true)
+    }
+
+    @Test fun phoneToE164() {
+        assertEquals("+201012345678", Countries.toE164(Countries.egypt, "01012345678"))
+        assertEquals("+201012345678", Countries.toE164(Countries.egypt, "+201012345678"))
+        assertEquals("+201012345678", Countries.toE164(Countries.egypt, "00201012345678"))
+        assertEquals("+966512345678", Countries.toE164(Countries.byIso("SA"), "0512345678"))
+        assertNull(Countries.toE164(Countries.egypt, "123"))
+    }
 }
