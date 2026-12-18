@@ -192,4 +192,20 @@ class BrainTest {
         assertEquals("+966512345678", Countries.toE164(Countries.byIso("SA"), "0512345678"))
         assertNull(Countries.toE164(Countries.egypt, "123"))
     }
+
+    @Test fun chatReplyNoLearningPhrase() {
+        for (q in listOf("انا تعبان", "زهقان", "ايه رايك", "كلام عادي خالص", "تمام")) {
+            val r = Brain.chatReply(q, "إسلام", null)
+            assertTrue(r.isNotBlank())
+            assertFalse(r.contains("لسه بتعلم"))
+        }
+        assertTrue(Brain.chatReply("انا تعبان اوي", "إسلام", null).contains("سلام"))
+    }
+
+    @Test fun searchQuestionDetection() {
+        assertTrue(Brain.isSearchQuestion("ابحث عن القاهرة"))
+        assertTrue(Brain.isSearchQuestion("مين هو نجيب محفوظ"))
+        assertFalse(Brain.isSearchQuestion("فكرني بعد ساعة"))
+        assertEquals("القاهرة", Brain.searchQuery("ابحث عن القاهرة"))
+    }
 }

@@ -77,7 +77,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.13"
+    private val versionName = "1.0.14"
     private val OTP_URL = "https://wqfoeyxwofkabcpdvzzb.supabase.co/functions/v1/raseel-otp"
     private var uiReady = false
     private var callMode = false
@@ -249,6 +249,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         titleCol.addView(statusLine)
         topBar.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
+        topBar.addView(Button(this).apply {
+            text = "📹"; textSize = 20f; setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(green, 16)
+            contentDescription = t("مكالمة فيديو مع رفيق", "Video call with Rafiq")
+            setOnClickListener { showVideoCall() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4); marginEnd = dp(4) })
         tempChip = TextView(this).apply {
             text = t("القاهرة …", "Cairo …")
             textSize = 15f; setTextColor(green); typeface = Typeface.DEFAULT_BOLD
@@ -1386,13 +1393,25 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
         row.addView(Button(this).apply {
             text = "📞"; textSize = 24f; setTextColor(Color.WHITE); background = rounded(Color.rgb(200, 40, 40), 40)
             contentDescription = "اقفل المكالمة"
-            setOnClickListener { if (callMode) toggleCallMode(); dialog.dismiss() }
+            setOnClickListener { endCallNow(); dialog.dismiss() }
         }, LinearLayout.LayoutParams(dp(76), dp(76)).apply { setMargins(dp(10), 0, dp(10), 0) })
         root.addView(row)
         dialog = AlertDialog.Builder(this).setView(root).create()
-        dialog.setOnDismissListener { captionView = null; videoCharacter = null }
+        dialog.setOnDismissListener { if (callMode) endCallNow(); captionView = null; videoCharacter = null }
         dialog.show()
         if (!callMode) toggleCallMode()
+    }
+
+    /** قفل المكالمة يوقف النطق والسمع فورًا، ويلغي أي رد أو سمع متأجل. */
+    private fun endCallNow() {
+        callMode = false
+        tts?.stop()
+        pendingSpeech = null
+        try { recognizer?.cancel() } catch (e: Exception) { }
+        recognizer?.destroy(); recognizer = null
+        handler.removeCallbacksAndMessages(null)
+        EchoGuard.markSpeechDone()
+        setMood(Mood.IDLE, "أنا سامعك")
     }
 
     /** مكالمة صوتية مستمرة: يسمع ويرد صوت بالمصري رايح جاي لحد ما يقفل. */
@@ -1403,9 +1422,8 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
             say("أهلًا بيك يا ${prefs.getString("name", "صاحبي")}، أنا معاك في المكالمة. اتكلم وأنا هرد عليك على طول، وقول اقفل المكالمة لما تخلص.")
             handler.postDelayed({ if (callMode) startListening() }, 3500)
         } else {
-            recognizer?.stopListening(); recognizer?.destroy(); recognizer = null
+            endCallNow()
             say("قفلنا المكالمة، أنا موجود وقت ما تحتاجني.", speak = false)
-            setMood(Mood.IDLE, "أنا سامعك")
         }
     }
 
@@ -1516,10 +1534,8 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
                 Brain.containsAny(n, "نكته", "ضحكني") -> say(Brain.jokes.random(), mood = Mood.HAPPY)
                 Brain.containsAny(n, "شكرا", "تسلم", "حبيبي") -> say("العفو$call، أنا موجود على طول.", mood = Mood.HAPPY)
                 Brain.containsAny(n, "مع السلامه", "باي", "تصبح على خير") -> say("مع السلامة$call، ندهلي في أي وقت.")
-                else -> say(
-                    "سمعتك$call. أنا لسه بتعلم، وأقوى حاجة عندي دلوقتي: التذكيرات، الصلاة، الطقس، الدولار، فتح التطبيقات، وسكشن الصحة. " +
-                    "جرّب تقولّي واحدة من دول وهعملهالك على طول."
-                )
+                Brain.isSearchQuestion(raw) -> fetchSearch(Brain.searchQuery(raw))
+                else -> say(Brain.chatReply(raw, name, prefs.getString("likes", null)))
             }
         }, 450)
     }
@@ -1622,6 +1638,35 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
                 handler.post { onErr() }
             }
         }.start()
+    }
+
+    /** بحث حقيقي مجاني: ويكيبيديا العربية أولًا، وDuckDuckGo احتياطي. */
+    private fun fetchSearch(query: String) {
+        say("ثانية واحدة، بدورلك على «$query»…", speak = false, mood = Mood.THINKING)
+        val enc = URLEncoder.encode(query.replace(" ", "_"), "UTF-8")
+        fetchJson("https://ar.wikipedia.org/api/rest_v1/page/summary/$enc",
+            { json ->
+                val extract = json.optString("extract").trim()
+                if (extract.isNotEmpty()) {
+                    say(extract.take(700) + if (extract.length > 700) "…" else "")
+                } else fetchSearchFallback(query)
+            },
+            { fetchSearchFallback(query) })
+    }
+
+    private fun fetchSearchFallback(query: String) {
+        val enc = URLEncoder.encode(query, "UTF-8")
+        fetchJson("https://api.duckduckgo.com/?q=$enc&format=json&no_html=1&skip_disambig=1",
+            { json ->
+                val abs = json.optString("AbstractText").trim()
+                val ans = json.optString("Answer").trim()
+                when {
+                    abs.isNotEmpty() -> say(abs.take(700))
+                    ans.isNotEmpty() -> say(ans.take(700))
+                    else -> say("دورت على «$query» وملقيتش معلومة واضحة من مصدر موثوق. جرّب تكتبها بكلمات أبسط، أو اسألني في التذكيرات والصلاة والطقس والدولار.")
+                }
+            },
+            { say("مش قادر أوصل للبحث دلوقتي، اتأكد من النت وجرّب تاني.") })
     }
 
     private fun fetchPrayer() {
