@@ -77,7 +77,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.18"
+    private val versionName = "1.0.19"
     private val OTP_URL = "https://wqfoeyxwofkabcpdvzzb.supabase.co/functions/v1/raseel-otp"
     private var uiReady = false
     private var callMode = false
@@ -760,18 +760,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 16f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(16))
         })
-        val totalMsgs = loadChats().let { chats ->
-            var n = 0
-            for (i in 0 until chats.length()) n += chats.getJSONObject(i).optJSONArray("msgs")?.length() ?: 0
-            n
-        }
-        val (level, levelName) = Brain.levelFor(totalMsgs)
-        box.addView(TextView(this).apply {
-            text = t("المعرّف: ${Brain.profileId(prefs.getString("phone", null))}\nالمستوى $level — $levelName ($totalMsgs رسالة حقيقية)",
-                "ID: ${Brain.profileId(prefs.getString("phone", null))}\nLevel $level — $levelName ($totalMsgs real messages)")
-            textSize = 16f; gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(10))
-        })
         val nameField = EditText(this).apply {
             hint = t("اسمك", "Your name"); textSize = 18f
             background = rounded(Color.WHITE, 14); setPadding(dp(16), dp(14), dp(16), dp(14))
@@ -1068,6 +1056,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setTextColor(Color.WHITE); background = rounded(green, 12)
             setOnClickListener { pickProfilePhoto() }
         }, LinearLayout.LayoutParams(-1, dp(46)).apply { setMargins(0, dp(8), 0, dp(8)) })
+        val totalMsgs = loadChats().let { chats ->
+            var n = 0
+            for (i in 0 until chats.length()) n += chats.getJSONObject(i).optJSONArray("msgs")?.length() ?: 0
+            n
+        }
+        val (level, levelName) = Brain.levelFor(totalMsgs)
+        box.addView(TextView(this).apply {
+            text = t("المعرّف: ${Brain.profileId(prefs.getString("phone", null))}\nالمستوى $level — $levelName ($totalMsgs رسالة حقيقية)",
+                "ID: ${Brain.profileId(prefs.getString("phone", null))}\nLevel $level — $levelName ($totalMsgs real messages)")
+            textSize = 16f; gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(10))
+        })
         val nameField = EditText(this).apply {
             hint = t("اسمك", "Your name"); textSize = 18f
             setText(prefs.getString("name", "") ?: "")
