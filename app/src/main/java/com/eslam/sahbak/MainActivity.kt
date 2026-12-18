@@ -73,7 +73,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.11"
+    private val versionName = "1.0.12"
     private var uiReady = false
     private var callMode = false
     private var captionView: TextView? = null
@@ -1025,7 +1025,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
     /** اختيار صوت النطق ودرجته وسرعته، والاختيار محفوظ. الرد دايمًا بالمصري. */
     private fun showVoiceSettings() {
         val voices = try {
-            tts?.voices?.filter { it.locale.language == "ar" }?.sortedBy { it.name } ?: emptyList()
+            tts?.voices?.filter { it.locale.language == "ar" }?.sortedWith(compareByDescending<android.speech.tts.Voice> { Brain.isEgyptianVoice(it.name, it.locale.country) }.thenBy { it.name }) ?: emptyList()
         } catch (e: Exception) { emptyList() }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1067,10 +1067,13 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
             }
         }
         val egAvail = try { (tts?.isLanguageAvailable(Locale("ar", "EG")) ?: -2) >= 0 } catch (e: Exception) { false }
-        val hasEgVoice = voices.any { Brain.isEgyptianVoice(it.name, it.locale.country) }
+        val egVoices = voices.filter { Brain.isEgyptianVoice(it.name, it.locale.country) }
+        val hasEgVoice = egVoices.isNotEmpty()
+        val egMale = egVoices.any { Brain.voiceGender(it.name) == "راجل" }
+        val egFemale = egVoices.any { Brain.voiceGender(it.name) == "ست" }
         status.text = when {
             !ttsReady -> "حالة الصوت: محرك النطق مش جاهز. دوس «تثبيت بيانات الصوت» تحت."
-            hasEgVoice -> "حالة الصوت: الصوت المصري موجود وهو الافتراضي ✓"
+            hasEgVoice -> "حالة الصوت: عندك ${voices.size} صوت عربي، منهم ${egVoices.size} مصري شعبي (راجل: ${if (egMale) "موجود" else "مش باين"}، ست: ${if (egFemale) "موجودة" else "مش باينة"}). المصري هو الافتراضي ✓ ولو عايز راجل وست مصريين أكيد، دوس «تثبيت بيانات الصوت» واختار العربية (مصر) ونزّل كل أصواتها."
             egAvail -> "حالة الصوت: العربية متاحة، بس مفيش صوت مصري على الموبايل ده لحد دلوقتي. دوس «تثبيت بيانات الصوت» واختار العربية (مصر) لو ظهرت."
             else -> "حالة الصوت: بيانات العربية ناقصة على الموبايل. دوس «تثبيت بيانات الصوت» واختار العربية."
         }
@@ -1078,7 +1081,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
         if (voices.isEmpty()) {
             box.addView(label("مفيش أصوات عربي على الموبايل ده. دوس «تثبيت بيانات الصوت» تحت واختار العربية (مصر)."))
         } else {
-            box.addView(label("اختار الصوت:"))
+            box.addView(label("اختار الصوت (${voices.size} صوت، المصري الأول):"))
             val saved = prefs.getString("voice_name", null)
             val perDialect = mutableMapOf<String, Int>()
             voices.forEach { v ->

@@ -255,6 +255,15 @@ object Brain {
         return voiceDialectLabel(code) + gender
     }
 
+    fun voiceGender(voiceName: String): String {
+        val n = voiceName.lowercase()
+        return when {
+            n.contains("female") || n.contains("-f-") || n.contains("_f_") || n.endsWith("f") || n.contains("woman") -> "ست"
+            n.contains("male") || n.contains("-m-") || n.contains("_m_") || n.contains("man") -> "راجل"
+            else -> ""
+        }
+    }
+
     fun isEgyptianVoice(voiceName: String, country: String): Boolean =
         country.equals("EG", true) || voiceName.lowercase().contains("ar-eg") ||
             voiceName.lowercase().contains("ar_eg") || voiceName.lowercase().contains("egypt")
