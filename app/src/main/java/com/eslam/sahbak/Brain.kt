@@ -110,6 +110,34 @@ object Brain {
         return false
     }
 
+    /** تحويل وصف صورة عربي لبرومبت إنجليزي واضح (قاموس محلي احتياطي). */
+    fun imagePromptEnglish(raw: String): String {
+        val dict = linkedMapOf(
+            "قطه لابسه نضاره" to "a real domestic cat animal wearing eyeglasses, sitting, full body photograph, no people, no human, no anime",
+            "قطة لابسة نظارة" to "a real domestic cat animal wearing eyeglasses, sitting, full body photograph, no people, no human, no anime",
+            "قطه" to "cat", "قطة" to "cat", "كلب" to "dog", "حصان" to "horse",
+            "لابسه" to "wearing", "لابس" to "wearing", "نضاره" to "eyeglasses", "نظارة" to "eyeglasses",
+            "اسد" to "lion", "نمر" to "tiger", "فيل" to "elephant", "عصفور" to "bird",
+            "سمكه" to "fish", "شجره" to "tree", "ورده" to "rose flower", "بحر" to "sea",
+            "جبل" to "mountain", "مدينه" to "city", "قريه" to "village", "عربيه" to "car",
+            "طياره" to "airplane", "بيت" to "house", "قصر" to "palace", "روبوت" to "robot",
+            "رجل" to "man", "ست" to "woman", "ولد" to "boy", "بنت" to "girl", "طفل" to "child",
+            "احمر" to "red", "ازرق" to "blue", "اخضر" to "green", "اصفر" to "yellow",
+            "ابيض" to "white", "اسود" to "black", "كبير" to "big", "صغير" to "small",
+            "جميل" to "beautiful", "مضحك" to "funny", "بيضحك" to "laughing", "نايم" to "sleeping",
+            "بيجري" to "running", "طاير" to "flying", "في الشارع" to "in the street",
+            "في البيت" to "at home", "على البحر" to "by the sea", "بالليل" to "at night",
+            "قمر" to "moon", "شمس" to "sun", "نجوم" to "stars", "سما" to "sky"
+        )
+        var t = normalize(raw)
+        for ((ar, en) in dict) if (t == normalize(ar)) return en
+        for ((ar, en) in dict) t = t.replace(normalize(ar), en)
+        // شيل أي عربي متبقي عشان الخدمة ما تتلخبطش
+        t = t.replace(Regex("[\u0600-\u06FF]+"), " ").replace(Regex("\\s+"), " ").trim()
+        if (t.isBlank()) t = "a cute robot assistant"
+        return "$t, detailed, high quality, no text, no watermark"
+    }
+
     val jokes = listOf(
         "مرة واحد اشترى ساعة ضد الميه، حطها في الحوض وفضل مستنيها تعوم.",
         "مرة نملة اتجوزت فيل، وبعد سنة جابوا نملة شايلة الفيل وبتقول ده ابني بس واخد من ابوه.",

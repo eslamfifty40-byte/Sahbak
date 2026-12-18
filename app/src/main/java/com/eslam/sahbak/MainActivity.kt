@@ -65,7 +65,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.0"
+    private val versionName = "1.0.1"
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -131,7 +131,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         // ترحيب بالاسم
         greeting = TextView(this).apply {
-            textSize = 24f; setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+            textSize = 22f; setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(4), dp(16), 0)
         }
@@ -144,43 +144,48 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         // الشخصية الكبيرة في النص
         character = CharacterView(this)
-        root.addView(character, LinearLayout.LayoutParams(-1, dp(215)))
+        root.addView(character, LinearLayout.LayoutParams(-1, dp(150)))
 
-        // شريط أدوات سريع
-        val tools = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(10), dp(2), dp(10), dp(2))
+        // شريط أدوات سريع: صفين كاملين بدون قص
+        fun toolRow(items: List<Pair<String, () -> Unit>>) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(10), dp(2), dp(10), dp(2))
+            }
+            for ((label, action) in items) {
+                row.addView(Button(this).apply {
+                    text = label; textSize = 15f; setTextColor(Color.WHITE)
+                    typeface = Typeface.DEFAULT_BOLD
+                    background = rounded(green, 14)
+                    setPadding(dp(2), 0, dp(2), 0)
+                    setOnClickListener { action() }
+                }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
+            }
+            root.addView(row)
         }
-        fun tool(label: String, action: () -> Unit) {
-            tools.addView(Button(this).apply {
-                text = label; textSize = 15f; setTextColor(Color.WHITE)
-                typeface = Typeface.DEFAULT_BOLD
-                background = rounded(green, 14)
-                setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(8) })
-        }
-        tool("اتكلم") { startListening() }
-        tool("الصلاة") { handle("مواقيت الصلاة") }
-        tool("الطقس") { handle("الطقس") }
-        tool("الدولار") { handle("سعر الدولار") }
-        tool("حاسبة") { showCalculator() }
-        tool("ملاحظات") { showNotes() }
-        tool("صحة") { startActivity(Intent(this, HealthActivity::class.java)) }
-        tool("صور") { showImages() }
-        tool("فيديو") { pickVideo() }
-        root.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(tools)
-        })
+        toolRow(listOf(
+            "اتكلم" to { startListening() },
+            "الصلاة" to { handle("مواقيت الصلاة") },
+            "الطقس" to { handle("الطقس") },
+            "الدولار" to { handle("سعر الدولار") },
+            "حاسبة" to { showCalculator() }
+        ))
+        toolRow(listOf(
+            "ملاحظات" to { showNotes() },
+            "صحة" to { startActivity(Intent(this, HealthActivity::class.java)) },
+            "صور" to { showImages() },
+            "فيديو" to { pickVideo() }
+        ))
 
         // كارت رد المساعد
         replyCard = TextView(this).apply {
-            textSize = 18f; setTextColor(ink)
+            textSize = 17f; setTextColor(ink)
             background = rounded(Color.WHITE, 16)
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setLineSpacing(0f, 1.3f)
         }
-        root.addView(replyCard, LinearLayout.LayoutParams(-1, -2).apply {
+        val contentBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        contentBox.addView(replyCard, LinearLayout.LayoutParams(-1, -2).apply {
             setMargins(dp(14), dp(6), dp(14), dp(4))
         })
 
@@ -191,7 +196,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(16), dp(10), dp(16), dp(10))
             setOnClickListener { showReminders() }
         }
-        root.addView(remindersCard, LinearLayout.LayoutParams(-1, -2).apply {
+        contentBox.addView(remindersCard, LinearLayout.LayoutParams(-1, -2).apply {
             setMargins(dp(14), dp(2), dp(14), dp(4))
         })
 
@@ -200,7 +205,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(4), dp(12), dp(4))
         }
-        chatScroll = ScrollView(this).apply { addView(chatBox) }
+        contentBox.addView(chatBox)
+        chatScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            addView(contentBox)
+        }
         root.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // خانة كتابة + مايك + ابعت
@@ -712,31 +721,63 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }.setNegativeButton("إلغاء", null).show()
     }
 
+    private fun translateToEnglish(text: String): String {
+        // ترجمة حقيقية مجانية، ولو فشلت نرجع للقاموس المحلي
+        try {
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=ar&tl=en&dt=t&q=" +
+                URLEncoder.encode(text, "UTF-8")
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10000; conn.readTimeout = 10000
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+            val body = conn.inputStream.bufferedReader().readText()
+            val arr = JSONArray(body).getJSONArray(0)
+            val sb = StringBuilder()
+            for (i in 0 until arr.length()) sb.append(arr.getJSONArray(i).optString(0))
+            val en = sb.toString().trim()
+            if (en.isNotBlank() && en.none { it in '\u0600'..'\u06FF' }) {
+                val lower = en.lowercase()
+                val guard = if (lower.contains("cat")) ", a real domestic cat animal, full body, no people, no human, no anime" else ""
+                return "$en$guard, detailed, high quality, no text, no watermark"
+            }
+        } catch (e: Exception) { }
+        return Brain.imagePromptEnglish(text)
+    }
+
     private fun generateImage(prompt: String) {
         say("برسمهالك دلوقتي، ثواني…", speak = false, mood = Mood.THINKING)
         Thread {
-            try {
-                val url = "https://image.pollinations.ai/prompt/" +
-                    URLEncoder.encode(prompt, "UTF-8") + "?width=1024&height=1024&nologo=true"
-                val conn = URL(url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 20000; conn.readTimeout = 90000
-                conn.instanceFollowRedirects = true
-                val bytes = conn.inputStream.readBytes()
-                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                handler.post {
-                    if (bmp == null) say("الصورة مكملتش، جرّب تاني.")
-                    else {
-                        val iv = ImageView(this).apply {
-                            setImageBitmap(bmp); adjustViewBounds = true
-                            scaleType = ImageView.ScaleType.FIT_CENTER
-                        }
-                        AlertDialog.Builder(this).setTitle(prompt).setView(iv)
-                            .setPositiveButton("تمام", null).show()
-                        say("خلصت الصورة، شوفها قدامك.", mood = Mood.HAPPY)
+            val english = translateToEnglish(prompt)
+            var bmp: android.graphics.Bitmap? = null
+            var lastError = ""
+            for (attempt in 1..3) {
+                try {
+                    val seed = (System.currentTimeMillis() % 100000).toInt() + attempt
+                    val url = "https://image.pollinations.ai/prompt/" +
+                        URLEncoder.encode(english, "UTF-8") + "?width=768&height=768&seed=$seed"
+                    val conn = URL(url).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 20000; conn.readTimeout = 90000
+                    conn.instanceFollowRedirects = true
+                    conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                    conn.setRequestProperty("Referer", "https://pollinations.ai/")
+                    val code = conn.responseCode
+                    if (code !in 200..299) { lastError = "HTTP $code"; Thread.sleep(4000); continue }
+                    val bytes = conn.inputStream.readBytes()
+                    bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bmp != null) break
+                } catch (e: Exception) { lastError = e.message ?: ""; Thread.sleep(3000) }
+            }
+            val result = bmp
+            handler.post {
+                if (result == null) say("خدمة الرسم مشغولة دلوقتي، استنى دقيقة وجرّب تاني وهتطلع الصورة صح.")
+                else {
+                    val iv = ImageView(this).apply {
+                        setImageBitmap(result); adjustViewBounds = true
+                        scaleType = ImageView.ScaleType.FIT_CENTER
                     }
+                    AlertDialog.Builder(this).setTitle(prompt).setView(iv)
+                        .setPositiveButton("تمام", null).show()
+                    say("خلصت الصورة، شوفها قدامك.", mood = Mood.HAPPY)
                 }
-            } catch (e: Exception) {
-                handler.post { say("مش قادر أرسم دلوقتي، اتأكد من النت وجرّب تاني.") }
             }
         }.start()
     }

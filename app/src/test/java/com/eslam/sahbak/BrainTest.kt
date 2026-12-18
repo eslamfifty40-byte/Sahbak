@@ -49,6 +49,13 @@ class BrainTest {
         assertFalse(Brain.versionNewer("v0.9.9", "1.0.0"))
     }
 
+    @Test fun imagePromptCatGlasses() {
+        val en = Brain.imagePromptEnglish("قطة لابسة نظارة")
+        assertTrue(en.contains("cat"))
+        assertTrue(en.contains("eyeglasses"))
+        assertFalse(en.any { it in '\u0600'..'\u06FF' })
+    }
+
     @Test fun healthCasesComplete() {
         assertEquals(13, HealthData.cases.size)
         for (c in HealthData.cases) {
