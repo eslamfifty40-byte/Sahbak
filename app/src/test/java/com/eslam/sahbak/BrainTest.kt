@@ -37,6 +37,49 @@ class BrainTest {
         assertNull(Brain.parseReminder("فكرني بالدواء"))
     }
 
+
+    @Test fun reminderExactUserPhrase() {
+        val r = Brain.parseReminder("فكره الساعه5 و5 صباحا اخد الدواء او رن عليا")
+        assertNotNull(r)
+        assertEquals(5, r!!.hour)
+        assertEquals(5, r.minute)
+        assertTrue(r.text.contains("الدواء"))
+        assertFalse(r.text.contains("رن"))
+    }
+
+    @Test fun reminderColonAndArabicDigits() {
+        val r = Brain.parseReminder("رن عليا ٥:٠٥ صباحًا اخد الدواء")
+        assertNotNull(r); assertEquals(5, r!!.hour); assertEquals(5, r.minute)
+        assertTrue(r.text.contains("الدواء"))
+    }
+
+    @Test fun reminderNumberWordsEvening() {
+        val r = Brain.parseReminder("فكرني الساعة خمسة وخمسة مساءً اخد الدواء")
+        assertNotNull(r); assertEquals(17, r!!.hour); assertEquals(5, r.minute)
+    }
+
+    @Test fun reminderCompoundMinutes() {
+        val r = Brain.parseReminder("فكرني الساعة خمسة وخمسة وعشرين الصبح اصلي")
+        assertNotNull(r); assertEquals(5, r!!.hour); assertEquals(25, r.minute)
+    }
+
+    @Test fun reminderTextBeforeTime() {
+        val r = Brain.parseReminder("فكرني اخد الدواء الساعة 5 و5 صباحا")
+        assertNotNull(r); assertEquals(5, r!!.hour); assertEquals(5, r.minute)
+        assertTrue(r.text.contains("الدواء"))
+    }
+
+    @Test fun reminderDelayWords() {
+        val r = Brain.parseReminder("رن عليا بعد خمس دقايق اشرب ميه")
+        assertNotNull(r); assertEquals(5L, r!!.delayMinutes)
+    }
+
+    @Test fun reminderCommandDetection() {
+        assertTrue(Brain.isReminderCommand("فكره الساعه5 و5 صباحا اخد الدواء او رن عليا"))
+        assertTrue(Brain.isReminderCommand("رن عليا الساعة ٧"))
+        assertFalse(Brain.isReminderCommand("مواقيت الصلاة"))
+    }
+
     @Test fun extractNameAndOpen() {
         assertEquals("إسلام", Brain.extractName("اسمي إسلام"))
         assertEquals("واتساب", Brain.extractOpenTarget("افتح واتساب"))

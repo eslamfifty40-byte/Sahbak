@@ -24,6 +24,7 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.ImageView
 import android.widget.VideoView
@@ -65,7 +66,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.1"
+    private val versionName = "1.0.2"
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -169,6 +170,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "الطقس" to { handle("الطقس") },
             "الدولار" to { handle("سعر الدولار") },
             "حاسبة" to { showCalculator() }
+        ))
+        toolRow(listOf(
+            "محادثة جديدة" to { newChat() },
+            "إعدادات الصوت" to { showVoiceSettings() }
         ))
         toolRow(listOf(
             "ملاحظات" to { showNotes() },
@@ -323,9 +328,96 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (status == TextToSpeech.SUCCESS) {
             val eg = Locale("ar", "EG")
             tts?.language = if ((tts?.isLanguageAvailable(eg) ?: -1) >= 0) eg else Locale("ar")
-            tts?.setSpeechRate(0.95f)
+            applyVoiceSettings()
             ttsReady = true
         }
+    }
+
+
+    private fun applyVoiceSettings() {
+        val t = tts ?: return
+        val eg = Locale("ar", "EG")
+        t.language = if (t.isLanguageAvailable(eg) >= 0) eg else Locale("ar")
+        val savedVoice = prefs.getString("voice_name", null)
+        if (savedVoice != null) {
+            try {
+                t.voices?.firstOrNull { it.name == savedVoice }?.let { t.voice = it }
+            } catch (e: Exception) { }
+        }
+        t.setPitch(prefs.getInt("voice_pitch", 100) / 100f)
+        t.setSpeechRate(prefs.getInt("voice_rate", 95) / 100f)
+    }
+
+    /** اختيار صوت النطق ودرجته وسرعته، والاختيار محفوظ. الرد دايمًا بالمصري. */
+    private fun showVoiceSettings() {
+        val voices = try {
+            tts?.voices?.filter { it.locale.language == "ar" }?.sortedBy { it.name } ?: emptyList()
+        } catch (e: Exception) { emptyList() }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        fun label(text: String) = TextView(this).apply {
+            this.text = text; textSize = 16f; setTextColor(ink)
+            typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(12), 0, dp(2))
+        }
+        val pitchBar = SeekBar(this).apply {
+            max = 150; progress = prefs.getInt("voice_pitch", 100) - 50
+        }
+        val rateBar = SeekBar(this).apply {
+            max = 100; progress = prefs.getInt("voice_rate", 95) - 50
+        }
+        fun preview() {
+            prefs.edit()
+                .putInt("voice_pitch", pitchBar.progress + 50)
+                .putInt("voice_rate", rateBar.progress + 50).apply()
+            applyVoiceSettings()
+            voiceOn = true
+            tts?.speak("أهلًا بيك، أنا رفيق، وده صوتي بالمصري.", TextToSpeech.QUEUE_FLUSH, null, "preview")
+        }
+        if (voices.isEmpty()) {
+            box.addView(label("مفيش أصوات عربي إضافية على الموبايل ده، هنستخدم الصوت المصري الافتراضي."))
+        } else {
+            box.addView(label("اختار الصوت:"))
+            val saved = prefs.getString("voice_name", null)
+            voices.forEachIndexed { i, v ->
+                val egMark = if (v.locale.country == "EG") " (مصري)" else ""
+                box.addView(Button(this).apply {
+                    text = "صوت ${i + 1}$egMark" + if (v.name == saved) " ✓" else ""
+                    textSize = 15f; setTextColor(Color.WHITE)
+                    background = rounded(green, 12)
+                    setOnClickListener {
+                        prefs.edit().putString("voice_name", v.name).apply()
+                        preview()
+                    }
+                }, LinearLayout.LayoutParams(-1, dp(44)).apply { setMargins(0, dp(3), 0, dp(3)) })
+            }
+        }
+        box.addView(label("درجة الصوت (تخين ↔ رفيع):"))
+        box.addView(pitchBar)
+        box.addView(label("سرعة الكلام:"))
+        box.addView(rateBar)
+        box.addView(Button(this).apply {
+            text = "جرّب الصوت"; textSize = 16f; setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD; background = rounded(orange, 12)
+            setOnClickListener { preview() }
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(10), 0, 0) })
+        AlertDialog.Builder(this)
+            .setTitle("إعدادات الصوت")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("تمام") { _, _ -> preview() }
+            .show()
+    }
+
+    /** محادثة جديدة: يفضي الشات ويبدأ من الأول، التذكيرات والاسم محفوظين. */
+    private fun newChat() {
+        chatBox.removeAllViews()
+        input.setText("")
+        refreshRemindersCard()
+        val name = prefs.getString("name", null)
+        val hello = if (name != null) "محادثة جديدة يا $name، أنا رفيق ومعاك. قولّي أقدر أساعدك في ايه؟"
+            else "محادثة جديدة، أنا رفيق ومعاك. قولّي أقدر أساعدك في ايه؟"
+        say(hello, speak = false)
     }
 
     private fun requestPermissionsIfNeeded() {
@@ -396,6 +488,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         handler.postDelayed({
             when {
+                Brain.isReminderCommand(raw) -> setReminder(raw)
                 Brain.containsAny(n, "مواقيت الصلاه", "الصلاه", "اصلي", "الاذان", "الفجر", "المغرب امتى") -> fetchPrayer()
                 Brain.containsAny(n, "الطقس", "الجو", "الحراره", "هتمطر") -> fetchWeather()
                 Brain.containsAny(n, "الدولار", "سعر الدولار") -> fetchDollar()
@@ -408,7 +501,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 Brain.containsAny(n, "حاسبه", "احسب") -> { say("فتحتلك الحاسبة$call."); showCalculator() }
                 Brain.containsAny(n, "ملاحظات", "ملحوظه", "اكتب ملحوظه") -> { say("دي ملاحظاتك$call."); showNotes() }
                 n.startsWith("افتح") || n.startsWith("شغل") -> openAppByName(raw)
-                Brain.containsAny(n, "فكرني", "ذكرني", "نبهني", "صحيني") -> setReminder(raw)
                 Brain.extractName(raw) != null && Brain.containsAny(n, "اسمي") -> {
                     val newName = Brain.extractName(raw)!!
                     prefs.edit().putString("name", newName).apply()
@@ -467,7 +559,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         Reminders.schedule(this, trigger, spec.text)
         refreshRemindersCard()
         val fmt = SimpleDateFormat("h:mm a", Locale("ar", "EG"))
-        say("تمام، هرن عليك الساعة ${fmt.format(trigger)} وأفكّرك بـ: ${spec.text}. خلي صوت الموبايل شغال.")
+        val today = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }
+        val dayWord = if (trigger < today.timeInMillis + 86_400_000L) "النهاردة" else "بكرة"
+        say("تمام، هرن عليك $dayWord الساعة ${fmt.format(trigger)} وأفكّرك بـ: ${spec.text}. خلي صوت الموبايل شغال.")
         if (Build.VERSION.SDK_INT >= 31) {
             val am = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
             if (!am.canScheduleExactAlarms()) {

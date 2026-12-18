@@ -14,10 +14,14 @@ object Brain {
         var t = s.lowercase().trim()
         val arabicDigits = "٠١٢٣٤٥٦٧٨٩"
         for (i in arabicDigits.indices) t = t.replace(arabicDigits[i], '0' + i)
+        val persianDigits = "۰۱۲۳۴۵۶۷۸۹"
+        for (i in persianDigits.indices) t = t.replace(persianDigits[i], '0' + i)
         t = t.replace('إ', 'ا').replace('أ', 'ا').replace('آ', 'ا')
             .replace('ة', 'ه').replace('ى', 'ي').replace('ؤ', 'و').replace('ئ', 'ي')
-        t = t.replace(Regex("[ً-ٰٟ]"), "")
-        t = t.replace(Regex("[؟?!.,،؛:]"), " ")
+        t = t.replace(Regex("[ً-ٰٟـ]"), "")
+        // النقطتين بين رقمين بتفضل (5:05)، غير كده علامة ترقيم
+        t = t.replace(Regex("[؟?!.,،؛]"), " ")
+        t = t.replace(Regex("(?<!\\d):|:(?!\\d)"), " ")
         return t.replace(Regex("\\s+"), " ").trim()
     }
 
@@ -45,57 +49,119 @@ object Brain {
         return rest.ifEmpty { null }
     }
 
+    private val numberWords = mapOf(
+        "واحد" to 1, "واحده" to 1, "اتنين" to 2, "اثنين" to 2, "اتنين" to 2,
+        "تلاته" to 3, "ثلاثه" to 3, "اربعه" to 4, "خمسه" to 5, "سته" to 6,
+        "سبعه" to 7, "تمانيه" to 8, "ثمانيه" to 8, "تسعه" to 9, "عشره" to 10,
+        "حداشر" to 11, "اتناشر" to 12, "اثناشر" to 12,
+        "تلاتاشر" to 13, "اربعتاشر" to 14, "خمستاشر" to 15, "ستاشر" to 16,
+        "سبعتاشر" to 17, "تمنتاشر" to 18, "تسعتاشر" to 19,
+        "عشرين" to 20, "تلاتين" to 30, "ثلاثين" to 30, "اربعين" to 40,
+        "خمسين" to 50
+    )
+
+    private val triggerRegex = Regex(
+        "(فكرني|فكريني|فكره|فكرها|فكرنا|ذكرني|نبهني|صحيني|رن عليا|رن علي|رني عليا|كلمني|ندهلي)"
+    )
+
+    /** هل الجملة أمر تذكير؟ («فكره...» و«رن عليا» زي «فكرني») */
+    fun isReminderCommand(raw: String): Boolean =
+        triggerRegex.containsMatchIn(normalize(raw))
+
+    private fun numValue(token: String): Int? =
+        token.toIntOrNull() ?: numberWords[token]
+
     /**
-     * فهم التذكير: «فكرني بعد ١٠ دقايق اشرب ميه» / «فكرني كمان ساعة بالمكالمة» /
-     * «فكرني الساعة ٧ ونص بالليل اصلي» / «فكرني الساعة 19:30 ...»
+     * فهم التذكير بالمصري:
+     * «فكرني بعد ١٠ دقايق اشرب ميه» / «فكره الساعه5 و5 صباحا اخد الدواء او رن عليا» /
+     * «رن عليا الساعة خمسة وخمسة مساءً اخد الدواء» / «فكرني 5:05 الصبح اصلي»
      */
     fun parseReminder(raw: String): ReminderSpec? {
-        val n = normalize(raw)
-        if (!containsAny(n, "فكرني", "ذكرني", "نبهني", "صحيني")) return null
+        var n = normalize(raw)
+        if (!triggerRegex.containsMatchIn(n)) return null
+        // مسافة بين الحرف والرقم: «الساعه5» تبقى «الساعه 5»، و«و5» تبقى «و 5»
+        n = n.replace(Regex("(?<=[\\p{L}])(?=\\d)"), " ")
+            .replace(Regex("(?<=\\d)(?=[\\p{L}])"), " ")
+            .replace(Regex("\\s+"), " ").trim()
 
         fun cleanText(s: String): String {
-            var t = s.trim()
-            t = t.removePrefix("ب").removePrefix("ان ").removePrefix("اني ").trim()
+            var t = s
+            t = triggerRegex.replace(t, " ")
+            t = t.replace(Regex("\\b(او|و)\\s*$"), " ")
+            t = t.replace(Regex("^\\s*(او|و|ب|ان|اني|عشان|علشان|لما|في)\\s+"), " ")
+            t = t.replace(Regex("\\s+"), " ").trim().trim('ب').trim()
+            if (t.startsWith("الدواء") || t.startsWith("دواء")) return "اخد $t".replace("اخد الدواء", "اخد الدواء")
             return t.ifEmpty { "التذكير اللي طلبته" }
         }
+        fun textAround(range: IntRange): String =
+            cleanText(n.substring(0, range.first) + " " + n.substring(range.last + 1))
 
-        // بعد / كمان X دقيقة أو ساعة
-        val delay = Regex("(?:بعد|كمان)\\s+(\\d+)\\s*(دقيقه|دقايق|دقائق|ساعه|ساعات|ساعتين)?").find(n)
+        // ---- بعد / كمان X دقيقة أو ساعة (أرقام أو كلمات) ----
+        val numAlt = "(\\d+|${numberWords.keys.joinToString("|")})"
+        val delay = Regex("(?:بعد|كمان)\\s+$numAlt\\s*(دقيقه|دقايق|دقائق|ساعه|ساعات)?").find(n)
         if (delay != null) {
-            val num = delay.groupValues[1].toLongOrNull() ?: return null
-            val unit = delay.groupValues[2]
-            val minutes = when {
-                unit.startsWith("ساع") -> num * 60
-                else -> num
-            }
-            val after = n.substring(delay.range.last + 1)
-            return ReminderSpec(minutes.coerceAtLeast(1), null, 0, cleanText(after))
+            val num = numValue(delay.groupValues[1]) ?: return null
+            val minutes = if (delay.groupValues[2].startsWith("ساع")) num * 60L else num.toLong()
+            return ReminderSpec(minutes.coerceAtLeast(1), null, 0, textAround(delay.range))
         }
-        if (containsAny(n, "بعد ساعه", "كمان ساعه")) {
-            val after = n.substringAfter("ساعه")
-            return ReminderSpec(60, null, 0, cleanText(after))
-        }
-        if (containsAny(n, "بعد نص ساعه", "كمان نص ساعه")) {
-            val after = n.substringAfter("نص ساعه")
-            return ReminderSpec(30, null, 0, cleanText(after))
+        for ((phrase, mins) in listOf(
+            "بعد نص ساعه" to 30L, "كمان نص ساعه" to 30L,
+            "بعد ربع ساعه" to 15L, "كمان ربع ساعه" to 15L,
+            "بعد ساعه" to 60L, "كمان ساعه" to 60L, "بعد ساعتين" to 120L
+        )) {
+            val i = n.indexOf(phrase)
+            if (i >= 0) return ReminderSpec(mins, null, 0, textAround(i until i + phrase.length))
         }
 
-        // الساعة H[:MM] [ونص|وربع] [الصبح|بالليل...]
-        val clock = Regex("الساعه\\s+(\\d{1,2})(?::(\\d{1,2}))?\\s*(ونص|وربع|الا ربع)?\\s*(الصبح|الضهر|العصر|المغرب|بالليل|مساء|بليل)?").find(n)
+        // ---- الساعة H [و M | :MM | ونص | وربع | الا ربع] [صباحًا/مساءً...] ----
+        val periodAlt = "(صباحا|الصبح|صباح|فجرا|الفجر|مساء|مساءا|بالليل|بليل|الليل|المغرب|العصر|الضهر|ظهرا|الظهر)"
+        val clock = Regex(
+            "(?:الساعه\\s+)?$numAlt(?:\\s*:\\s*(\\d{1,2})|\\s+و\\s*$numAlt|\\s+(ونص|وربع|وتلت|الا ربع|الا تلت|الا خمسه))?\\s*$periodAlt?"
+        ).findAll(n).firstOrNull { m ->
+            // لازم «الساعة» أو نقطتين أو صباحًا/مساءً، عشان رقم عابر ما يبقاش ميعاد
+            val before = n.substring(0, m.range.first)
+            before.trimEnd().endsWith("الساعه") || m.value.contains(':') ||
+                m.groupValues[5].isNotEmpty() || m.groupValues[3].isNotEmpty()
+        }
         if (clock != null) {
-            var hour = clock.groupValues[1].toIntOrNull() ?: return null
-            var minute = clock.groupValues[2].toIntOrNull() ?: 0
-            when (clock.groupValues[3]) {
-                "ونص" -> minute = 30
-                "وربع" -> minute = 15
-                "الا ربع" -> { minute = 45; hour -= 1 }
+            var hour = numValue(clock.groupValues[1]) ?: return null
+            var minute = 0
+            when {
+                clock.groupValues[2].isNotEmpty() -> minute = clock.groupValues[2].toInt()
+                clock.groupValues[3].isNotEmpty() -> minute = numValue(clock.groupValues[3]) ?: return null
+                else -> when (clock.groupValues[4]) {
+                    "ونص" -> minute = 30
+                    "وربع" -> minute = 15
+                    "وتلت" -> minute = 20
+                    "الا ربع" -> { minute = 45; hour -= 1 }
+                    "الا تلت" -> { minute = 40; hour -= 1 }
+                    "الا خمسه" -> { minute = 55; hour -= 1 }
+                }
             }
-            val period = clock.groupValues[4]
-            if (period in listOf("بالليل", "مساء", "بليل", "المغرب", "العصر") && hour < 12) hour += 12
-            if (period == "الضهر" && hour < 12) hour += 12
+            // «خمسة وخمسة وعشرين» = 5:25
+            var end = clock.range.last + 1
+            val rest = n.substring(end)
+            val compound = Regex("^\\s+و\\s*(عشرين|تلاتين|اربعين|خمسين)\\b").find(rest)
+            if (compound != null && minute in 1..9) {
+                minute += numberWords[compound.groupValues[1]] ?: 0
+                end += compound.range.last + 1
+            }
+            val period = clock.groupValues[5].ifEmpty {
+                Regex("^\\s*$periodAlt\\b").find(n.substring(end))?.let {
+                    end += it.range.last + 1; it.groupValues[1]
+                } ?: ""
+            }
+            when (period) {
+                "صباحا", "الصبح", "صباح", "فجرا", "الفجر" -> if (hour == 12) hour = 0
+                "مساء", "مساءا", "بالليل", "بليل", "الليل", "المغرب", "العصر",
+                "الضهر", "ظهرا", "الظهر" -> if (hour < 12) hour += 12
+            }
             if (hour !in 0..23 || minute !in 0..59) return null
-            val after = n.substring(clock.range.last + 1)
-            return ReminderSpec(null, hour, minute, cleanText(after))
+            // شيل «الساعه» اللي قبل الميعاد من نص التذكير
+            var start = clock.range.first
+            val before = n.substring(0, start).trimEnd()
+            if (before.endsWith("الساعه")) start = before.length - "الساعه".length
+            return ReminderSpec(null, hour, minute, textAround(start until end))
         }
         return null
     }
