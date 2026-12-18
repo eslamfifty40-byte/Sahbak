@@ -141,7 +141,7 @@ object Brain {
             // «خمسة وخمسة وعشرين» = 5:25
             var end = clock.range.last + 1
             val rest = n.substring(end)
-            val compound = Regex("^\\s+و\\s*(عشرين|تلاتين|اربعين|خمسين)").find(rest)
+            val compound = Regex("^\\s*و\\s*(عشرين|تلاتين|اربعين|خمسين)").find(rest)
             if (compound != null && minute in 1..9) {
                 minute += numberWords[compound.groupValues[1]] ?: 0
                 end += compound.range.last + 1
