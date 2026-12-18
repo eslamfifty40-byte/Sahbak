@@ -155,4 +155,11 @@ class BrainTest {
         assertTrue(EchoGuard.isMuted(3000L))
         assertFalse(EchoGuard.isMuted(4000L))
     }
+
+    @Test fun voiceLabelFromName() {
+        assertTrue(Brain.voiceLabel("ar-eg-x-arc-local", "").contains("مصري"))
+        assertTrue(Brain.voiceLabel("ar-sa-x-ard-local", "").contains("خليجي"))
+        assertTrue(Brain.isEgyptianVoice("ar-eg-x-arc-local", ""))
+        assertFalse(Brain.isEgyptianVoice("ar-x-ara-local", ""))
+    }
 }

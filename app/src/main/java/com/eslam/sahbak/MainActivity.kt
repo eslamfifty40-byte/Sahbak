@@ -73,7 +73,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.6"
+    private val versionName = "1.0.7"
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -289,27 +289,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         input = EditText(this).apply {
             hint = t("اكتب هنا… زي: فكرني بعد ١٠ دقايق اشرب ميه", "Type here… e.g. remind me in 10 minutes")
-            textSize = 17f
+            textSize = 18f
             background = rounded(Color.WHITE, 16)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            maxLines = 3
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            minLines = 2
+            maxLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            setOnFocusChangeListener { _, has ->
+                if (has) chatScroll.postDelayed({ chatScroll.fullScroll(View.FOCUS_DOWN) }, 350)
+            }
         }
         inputRow.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         inputRow.addView(Button(this).apply {
-            text = t("اتكلم", "Talk"); textSize = 16f; setTextColor(Color.WHITE)
+            text = "🎤"; textSize = 19f; setTextColor(Color.WHITE)
+            contentDescription = t("اتكلم", "Talk")
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(orange, 16)
             setOnClickListener { startListening() }
-        }, LinearLayout.LayoutParams(-2, dp(54)).apply { marginStart = dp(8) })
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
         inputRow.addView(Button(this).apply {
-            text = t("ابعت", "Send"); textSize = 16f; setTextColor(Color.WHITE)
+            text = "➤"; textSize = 19f; setTextColor(Color.WHITE)
+            contentDescription = t("ابعت", "Send")
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(green, 16)
             setOnClickListener {
                 val txt = input.text.toString().trim()
                 if (txt.isNotEmpty()) { input.setText(""); handle(txt) }
             }
-        }, LinearLayout.LayoutParams(-2, dp(54)).apply { marginStart = dp(8) })
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
         root.addView(inputRow)
 
         root.addView(TextView(this).apply {
@@ -318,6 +325,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(0, 0, 0, dp(8))
         })
         frame.addView(root, FrameLayout.LayoutParams(-1, -1))
+        // الشاشة تتقلص مع الكيبورد: خانة الكتابة والشات يفضلوا ظاهرين فوقه
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            frame.setOnApplyWindowInsetsListener { v, insets ->
+                val ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                v.setPadding(0, bars.top, 0, maxOf(ime, bars.bottom))
+                if (ime > 0) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+                insets
+            }
+        }
 
         // ستارة + قائمة جانبية من اليمين (بداية RTL)
         scrim = View(this).apply {
@@ -453,6 +471,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         drawerItem(t("صحة", "Health")) { startActivity(Intent(this, HealthActivity::class.java)) }
         drawerItem(t("صور", "Images")) { showImages() }
         drawerItem(t("فيديو", "Video")) { pickVideo() }
+        drawerItem(t("🎬 مونتاج صور وفيديو", "🎬 Photo & video montage")) { showMontage() }
         drawerItem(t("التذكيرات", "Reminders")) { showReminders() }
 
         drawerHeader(t("الحساب والإعدادات", "Account & settings"))
@@ -945,6 +964,11 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
             return
         }
         applyVoiceSettings()
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        if (am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) {
+            say("صوت الميديا مكتوم على موبايلك يا ${prefs.getString("name", "صاحبي")}، علّيه من زرار الصوت وجرّب تجربة الصوت تاني.", speak = false)
+            return
+        }
         val phrase = "أهلًا بيك يا ${prefs.getString("name", "صاحبي")}، أنا رفيق وده صوتي بالمصري. لو سامعني يبقى الصوت شغال تمام."
         EchoGuard.markSpeaking(phrase)
         val r = tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, speechParams(), "test")
@@ -964,7 +988,16 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
                 .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                 .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
         } catch (e: Exception) { }
-        val savedVoice = prefs.getString("voice_name", null)
+        var savedVoice = prefs.getString("voice_name", null)
+        if (savedVoice == null) {
+            // الصوت المصري الشعبي هو الافتراضي لو موجود على الموبايل
+            try {
+                t.voices?.firstOrNull { Brain.isEgyptianVoice(it.name, it.locale.country) }?.let {
+                    savedVoice = it.name
+                    prefs.edit().putString("voice_name", it.name).apply()
+                }
+            } catch (e: Exception) { }
+        }
         if (savedVoice != null) {
             try {
                 val v = t.voices?.firstOrNull { it.name == savedVoice && it.locale.language == "ar" }
@@ -994,22 +1027,48 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
         val rateBar = SeekBar(this).apply {
             max = 100; progress = prefs.getInt("voice_rate", 95) - 50
         }
-        fun preview() {
+        val status = TextView(this).apply {
+            textSize = 14f; setTextColor(Color.GRAY); setPadding(0, dp(8), 0, dp(2))
+            setLineSpacing(0f, 1.3f)
+        }
+        fun preview(phrase: String = "أهلًا بيك، أنا رفيق، وده صوتي بالمصري الشعبي.") {
             prefs.edit()
                 .putInt("voice_pitch", pitchBar.progress + 50)
-                .putInt("voice_rate", rateBar.progress + 50).apply()
+                .putInt("voice_rate", rateBar.progress + 50)
+                .putBoolean("voice_on", true).apply()
             applyVoiceSettings()
             voiceOn = true
-            EchoGuard.markSpeaking("أهلًا بيك، أنا رفيق، وده صوتي بالمصري."); tts?.speak("أهلًا بيك، أنا رفيق، وده صوتي بالمصري.", TextToSpeech.QUEUE_FLUSH, null, "preview")
+            if (!ttsReady) {
+                status.text = "محرك النطق مش جاهز على الموبايل. دوس «تثبيت بيانات الصوت» تحت واختار العربية، وبعدين ارجع جرّب."
+                return
+            }
+            val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+            if (am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) {
+                status.text = "صوت الميديا مكتوم على الموبايل، علّيه من زرار الصوت وجرّب تاني."
+            }
+            EchoGuard.markSpeaking(phrase)
+            val r = tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, speechParams(), "preview")
+            if (r != TextToSpeech.SUCCESS) {
+                status.text = "النطق ما اشتغلش. دوس «تثبيت بيانات الصوت» واختار العربية (مصر) لو موجودة، وبعدين جرّب تاني."
+            }
         }
+        val egAvail = try { (tts?.isLanguageAvailable(Locale("ar", "EG")) ?: -2) >= 0 } catch (e: Exception) { false }
+        val hasEgVoice = voices.any { Brain.isEgyptianVoice(it.name, it.locale.country) }
+        status.text = when {
+            !ttsReady -> "حالة الصوت: محرك النطق مش جاهز. دوس «تثبيت بيانات الصوت» تحت."
+            hasEgVoice -> "حالة الصوت: الصوت المصري موجود وهو الافتراضي ✓"
+            egAvail -> "حالة الصوت: العربية متاحة، بس مفيش صوت مصري على الموبايل ده لحد دلوقتي. دوس «تثبيت بيانات الصوت» واختار العربية (مصر) لو ظهرت."
+            else -> "حالة الصوت: بيانات العربية ناقصة على الموبايل. دوس «تثبيت بيانات الصوت» واختار العربية."
+        }
+        box.addView(status)
         if (voices.isEmpty()) {
-            box.addView(label("مفيش أصوات عربي إضافية على الموبايل ده، هنستخدم الصوت المصري الافتراضي."))
+            box.addView(label("مفيش أصوات عربي على الموبايل ده. دوس «تثبيت بيانات الصوت» تحت واختار العربية (مصر)."))
         } else {
             box.addView(label("اختار الصوت:"))
             val saved = prefs.getString("voice_name", null)
             val perDialect = mutableMapOf<String, Int>()
             voices.forEach { v ->
-                val dialect = Brain.voiceDialectLabel(v.locale.country)
+                val dialect = Brain.voiceLabel(v.name, v.locale.country)
                 val num = (perDialect[dialect] ?: 0) + 1
                 perDialect[dialect] = num
                 box.addView(Button(this).apply {
@@ -1018,7 +1077,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
                     background = rounded(green, 12)
                     setOnClickListener {
                         prefs.edit().putString("voice_name", v.name).apply()
-                        preview()
+                        preview("أهلًا بيك، أنا رفيق، وده صوت $dialect. لو عجبك سيبه، ولو لا اختار غيره.")
                     }
                 }, LinearLayout.LayoutParams(-1, dp(44)).apply { setMargins(0, dp(3), 0, dp(3)) })
             }
@@ -1033,6 +1092,21 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
             setOnClickListener { preview() }
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(10), 0, 0) })
         box.addView(Button(this).apply {
+            text = "تثبيت بيانات الصوت (العربية / مصر)"; textSize = 16f; setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD; background = rounded(green, 12)
+            setOnClickListener {
+                try {
+                    startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
+                } catch (e: Exception) {
+                    try {
+                        startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                    } catch (e2: Exception) {
+                        status.text = "افتح إعدادات الموبايل ← إمكانية الوصول ← تحويل النص إلى كلام، واختار العربية (مصر)."
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(10), 0, 0) })
+        box.addView(Button(this).apply {
             text = "إعادة تعيين الصوت والسرعة"; textSize = 16f; setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD; background = rounded(Color.rgb(120, 120, 120), 12)
             setOnClickListener {
@@ -1042,7 +1116,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
                 rateBar.progress = 45
                 applyVoiceSettings()
                 voiceOn = true
-                EchoGuard.markSpeaking("رجّعت الصوت والسرعة للأصلي بالمصري."); tts?.speak("رجّعت الصوت والسرعة للأصلي بالمصري.", TextToSpeech.QUEUE_FLUSH, null, "reset")
+                preview("رجّعت الصوت المصري الافتراضي والسرعة للأصلي.")
             }
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(10), 0, 0) })
         AlertDialog.Builder(this)
@@ -1540,10 +1614,140 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
     }
 
     @Deprecated("Deprecated in Java")
+
+    // ---------- مونتاج صور وفيديو ----------
+    private fun showMontage() {
+        val options = arrayOf(
+            t("مونتاج صور: اختار صور واعملها فيديو", "Photo montage: pick photos, make a video"),
+            t("قص فيديو: اختار فيديو وحدد البداية والنهاية", "Trim video: pick a video, set start/end")
+        )
+        AlertDialog.Builder(this)
+            .setTitle(t("🎬 مونتاج", "🎬 Montage"))
+            .setMessage(t("تجميع وقص لصورك وفيديوهاتك انت، والنتيجة تتحفظ في معرض الموبايل وتقدر تشاركها.",
+                "Assemble and trim your own photos and videos; result saved to gallery, shareable."))
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                    try { startActivityForResult(intent, 51) }
+                    catch (e: Exception) { say("مش قادر أفتح الصور دلوقتي.", speak = false) }
+                } else {
+                    val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "video/*" }
+                    try { startActivityForResult(intent, 52) }
+                    catch (e: Exception) { say("مش قادر أفتح الفيديوهات دلوقتي.", speak = false) }
+                }
+            }.show()
+    }
+
+    private fun exportSlideshow(uris: List<Uri>) {
+        val captionField = EditText(this).apply {
+            hint = t("نص يظهر على الفيديو (اختياري)", "Caption on video (optional)")
+            textSize = 17f
+        }
+        AlertDialog.Builder(this)
+            .setTitle(t("مونتاج ${uris.size} صورة", "Montage of ${uris.size} photos"))
+            .setMessage(t("كل صورة هتظهر ٣ ثواني بالترتيب اللي اخترته، والفيديو هيتحفظ في المعرض.",
+                "Each photo shows 3 seconds in your chosen order; video saved to gallery."))
+            .setView(captionField)
+            .setPositiveButton(t("اعمل الفيديو", "Make video")) { _, _ ->
+                val caption = captionField.text.toString().trim()
+                say("بعملك المونتاج دلوقتي، ثواني على حسب عدد الصور…", speak = false, mood = Mood.THINKING)
+                Thread {
+                    val bitmaps = uris.mapNotNull { uri ->
+                        try {
+                            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                        } catch (e: Exception) { null }
+                    }
+                    val out = File(cacheDir, "rafiq-montage-${System.currentTimeMillis()}.mp4")
+                    val result = if (bitmaps.isNotEmpty())
+                        Montage.slideshow(this, bitmaps, caption, 3, out) else null
+                    runOnUiThread {
+                        if (result != null) {
+                            val saved = Montage.saveToGallery(this, result, result.name)
+                            say("خلص المونتاج وحفظته في معرض موبايلك في مجلد Rafiq. تقدر تشاركه من هنا.")
+                            shareVideo(saved, result)
+                        } else say("المونتاج مكملش، جرّب صور أقل أو صور تانية.", speak = false)
+                    }
+                }.start()
+            }
+            .setNegativeButton(t("إلغاء", "Cancel"), null)
+            .show()
+    }
+
+    private fun exportTrim(uri: Uri) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val startField = EditText(this).apply {
+            hint = t("البداية بالثواني (مثال: 5)", "Start second (e.g. 5)")
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER; textSize = 17f
+        }
+        val endField = EditText(this).apply {
+            hint = t("النهاية بالثواني (مثال: 20)", "End second (e.g. 20)")
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER; textSize = 17f
+        }
+        box.addView(startField); box.addView(endField)
+        AlertDialog.Builder(this)
+            .setTitle(t("قص الفيديو", "Trim video"))
+            .setView(box)
+            .setPositiveButton(t("قص واحفظ", "Trim & save")) { _, _ ->
+                val start = startField.text.toString().toIntOrNull() ?: 0
+                val end = endField.text.toString().toIntOrNull() ?: 0
+                say("بقصلك الفيديو دلوقتي…", speak = false, mood = Mood.THINKING)
+                Thread {
+                    val out = File(cacheDir, "rafiq-trim-${System.currentTimeMillis()}.mp4")
+                    val result = Montage.trimVideo(this, uri, start, end, out)
+                    runOnUiThread {
+                        if (result != null) {
+                            val saved = Montage.saveToGallery(this, result, result.name)
+                            say("خلص القص وحفظته في معرض موبايلك في مجلد Rafiq.")
+                            shareVideo(saved, result)
+                        } else say("القص مكملش، اتأكد من الثواني وجرّب فيديو تاني.", speak = false)
+                    }
+                }.start()
+            }
+            .setNegativeButton(t("إلغاء", "Cancel"), null)
+            .show()
+    }
+
+    private fun shareVideo(saved: Uri?, file: File) {
+        val uri = saved ?: try {
+            androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        } catch (e: Exception) { null } ?: return
+        AlertDialog.Builder(this)
+            .setTitle(t("الفيديو جاهز 🎬", "Video ready 🎬"))
+            .setMessage(t("اتحفظ في المعرض. تشاركه دلوقتي؟", "Saved to gallery. Share now?"))
+            .setPositiveButton(t("شارك", "Share")) { _, _ ->
+                try {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = "video/mp4"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }, t("شارك الفيديو", "Share video")))
+                } catch (e: Exception) { }
+            }
+            .setNegativeButton(t("تمام", "OK"), null)
+            .show()
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        val uri = data?.data ?: return
         if (resultCode != RESULT_OK) return
+        if (requestCode == 51) {
+            val uris = mutableListOf<Uri>()
+            val clip = data?.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris.add(it) }
+            } else data?.data?.let { uris.add(it) }
+            if (uris.isNotEmpty()) exportSlideshow(uris)
+            else say("مختارتش صور، جرّب تاني.", speak = false)
+            return
+        }
+        val uri = data?.data ?: return
+        if (requestCode == 52) { exportTrim(uri); return }
         if (requestCode == 41) {
             val iv = ImageView(this).apply {
                 setImageURI(uri); adjustViewBounds = true

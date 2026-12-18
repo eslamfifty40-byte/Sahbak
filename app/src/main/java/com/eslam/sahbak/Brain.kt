@@ -240,6 +240,25 @@ object Brain {
         else -> "عربي ($country)"
     }
 
+    /** اسم الصوت باللهجة من بياناته الحقيقية: كود الدولة أو اسم الصوت نفسه (ar-eg-x-...). */
+    fun voiceLabel(voiceName: String, country: String): String {
+        val n = voiceName.lowercase()
+        val code = when {
+            country.isNotBlank() -> country.uppercase()
+            else -> Regex("ar[-_]([a-z]{2})").find(n)?.groupValues?.get(1)?.uppercase() ?: ""
+        }
+        val gender = when {
+            n.contains("female") || n.contains("-f-") || n.endsWith("f") -> " — ست"
+            n.contains("male") || n.contains("-m-") -> " — راجل"
+            else -> ""
+        }
+        return voiceDialectLabel(code) + gender
+    }
+
+    fun isEgyptianVoice(voiceName: String, country: String): Boolean =
+        country.equals("EG", true) || voiceName.lowercase().contains("ar-eg") ||
+            voiceName.lowercase().contains("ar_eg") || voiceName.lowercase().contains("egypt")
+
     /** عنوان محادثة من أول رسالة للمستخدم. */
     fun chatTitle(firstUserMessage: String?): String {
         val t = firstUserMessage?.trim().orEmpty()
