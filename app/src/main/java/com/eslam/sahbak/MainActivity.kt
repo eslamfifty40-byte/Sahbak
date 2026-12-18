@@ -77,7 +77,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.17"
+    private val versionName = "1.0.18"
     private val OTP_URL = "https://wqfoeyxwofkabcpdvzzb.supabase.co/functions/v1/raseel-otp"
     private var uiReady = false
     private var callMode = false
@@ -89,6 +89,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun rounded(color: Int, radius: Int = 16): GradientDrawable =
         GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+
+    // مظهر داكن أزرق افتراضي، وقابل للتبديل من الإعدادات
+    private fun isDark() = prefs.getBoolean("dark_mode", true)
+    private fun bgColor() = if (isDark()) Color.rgb(4, 24, 56) else cream
+    private fun cardColor() = if (isDark()) Color.rgb(10, 44, 92) else Color.WHITE
+    private fun mainText() = if (isDark()) Color.WHITE else ink
+    private fun subText() = if (isDark()) Color.rgb(170, 205, 240) else Color.GRAY
+    private fun fontScale() = prefs.getFloat("font_scale", 1f)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -219,7 +227,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     // ---------- الواجهة: شاشة نضيفة + قائمة ☰ جانبية ----------
     private fun buildUi() {
         val frame = FrameLayout(this).apply {
-            setBackgroundColor(cream)
+            setBackgroundColor(bgColor())
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         val root = LinearLayout(this).apply {
@@ -282,12 +290,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val welcomeCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(Color.WHITE, 20)
+            background = rounded(cardColor(), 20)
             elevation = dp(2).toFloat()
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         greeting = TextView(this).apply {
-            setTextColor(navy); typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (isDark()) Color.WHITE else navy); typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             setAutoSizeTextTypeUniformWithConfiguration(13, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
@@ -313,8 +321,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val contentBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         remindersCard = TextView(this).apply {
-            textSize = 16f; setTextColor(green)
-            background = rounded(Color.rgb(232, 243, 238), 16)
+            textSize = 16f; setTextColor(if (isDark()) Color.rgb(140, 240, 210) else green)
+            background = rounded(if (isDark()) Color.rgb(8, 60, 70) else Color.rgb(232, 243, 238), 16)
             setPadding(dp(16), dp(10), dp(16), dp(10))
             setOnClickListener { showReminders() }
         }
@@ -339,8 +347,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         input = EditText(this).apply {
             hint = t("اكتب هنا… زي: فكرني بعد ١٠ دقايق اشرب ميه", "Type here… e.g. remind me in 10 minutes")
-            textSize = 18f
-            background = rounded(Color.WHITE, 26)
+            textSize = 18f * fontScale()
+            setTextColor(mainText()); setHintTextColor(subText())
+            background = rounded(cardColor(), 26)
             setPadding(dp(18), dp(14), dp(18), dp(14))
             minLines = 2
             maxLines = 5
@@ -378,7 +387,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val bottomNav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(if (isDark()) Color.rgb(6, 34, 74) else Color.WHITE)
             elevation = dp(6).toFloat()
             setPadding(dp(6), dp(6), dp(6), dp(8))
         }
@@ -387,7 +396,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(0, dp(4), 0, dp(2))
-                if (active) background = rounded(Color.rgb(234, 246, 255), 16)
+                if (active) background = rounded(if (isDark()) Color.rgb(12, 70, 140) else Color.rgb(234, 246, 255), 16)
                 contentDescription = label
                 setOnClickListener { action() }
             }
@@ -396,7 +405,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             })
             col.addView(TextView(this).apply {
                 text = label; textSize = 13f; gravity = Gravity.CENTER
-                setTextColor(if (active) green else Color.GRAY)
+                setTextColor(if (active) Color.rgb(0, 200, 255) else subText())
                 if (active) typeface = Typeface.DEFAULT_BOLD
             })
             bottomNav.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
@@ -430,14 +439,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         frame.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         drawer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(if (isDark()) Color.rgb(6, 30, 68) else Color.WHITE)
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             visibility = View.GONE
             elevation = dp(8).toFloat()
         }
         val drawerScroll = ScrollView(this).apply { addView(drawer) }
         drawerScroll.visibility = View.GONE
-        drawerScroll.setBackgroundColor(Color.WHITE)
+        drawerScroll.setBackgroundColor(if (isDark()) Color.rgb(6, 30, 68) else Color.WHITE)
         drawerScroll.elevation = dp(8).toFloat()
         drawer.tag = drawerScroll
         frame.addView(drawerScroll, FrameLayout.LayoutParams(dp(290), -1, Gravity.START))
@@ -459,9 +468,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun drawerItem(label: String, action: () -> Unit) {
         drawer.addView(Button(this).apply {
-            text = label; textSize = 17f; setTextColor(ink)
+            text = label; textSize = 17f; setTextColor(mainText())
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            background = rounded(Color.rgb(234, 246, 255), 12)
+            background = rounded(if (isDark()) Color.rgb(12, 56, 116) else Color.rgb(234, 246, 255), 12)
             setPadding(dp(16), 0, dp(16), 0)
             setOnClickListener { closeDrawer(); action() }
         }, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(12), dp(4), dp(12), dp(4)) })
@@ -560,10 +569,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         drawerItem(t("🎬 مونتاج صور وفيديو", "🎬 Photo & video montage")) { showMontage() }
         drawerItem(t("التذكيرات", "Reminders")) { showReminders() }
 
-        drawerHeader(t("الحساب والإعدادات", "Account & settings"))
-        drawerItem(t("تسجيل الخروج", "Log out")) { logout() }
-        drawerItem(t("الصفحة الشخصية", "Profile")) { showProfile() }
-drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings() }
+        drawerHeader(t("الملف الشخصي", "Profile"))
+        drawerItem(t("👤 الملف الشخصي", "👤 Profile")) { showProfile() }
+        drawerHeader(t("الإعدادات", "Settings"))
+        drawerItem(t("⚙ الإعدادات", "⚙ Settings")) { showSettings() }
+        drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings() }
         drawerItem(t("🔊 تجربة الصوت", "🔊 Test voice")) { testVoice() }
         drawerItem(if (voiceOn) t("الصوت: شغال", "Sound: on") else t("الصوت: ساكت", "Sound: off")) {
             voiceOn = !voiceOn
@@ -571,11 +581,25 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
             if (!voiceOn) tts?.stop()
             say(if (voiceOn) "الصوت بقى شغال." else "الصوت بقى ساكت.", speak = false)
         }
+        drawerHeader(t("الأدوات الذكية", "Smart tools"))
+        drawerItem(t("🧰 الأدوات الذكية", "🧰 Smart tools")) { showSmartTools() }
+        drawerHeader(t("الذكاء الاصطناعي", "AI"))
+        drawerItem(t("🤖 رفيق AI Agent — النماذج والإبداعات", "🤖 Rafiq AI Agent — models & creations")) { showModels() }
+        drawerHeader(t("اللغة والمظهر", "Language & appearance"))
         drawerItem(t("لغة التطبيق", "App language")) { showLanguage() }
+        drawerItem(if (isDark()) t("🌙 الوضع الليلي: شغال", "🌙 Dark mode: on") else t("☀ الوضع الليلي: مقفول", "☀ Dark mode: off")) {
+            prefs.edit().putBoolean("dark_mode", !isDark()).apply(); recreate()
+        }
+        drawerHeader(t("الإشعارات", "Notifications"))
+        drawerItem(t("🔔 إعدادات الإشعارات", "🔔 Notification settings")) { openNotificationSettings() }
         val wakeOn = prefs.getBoolean("wake_on", false)
         drawerItem(if (wakeOn) t("النداء «يا رفيق»: شغال", "Wake word: on") else t("النداء «يا رفيق»: مقفول", "Wake word: off")) {
             toggleWake(!wakeOn)
         }
+        drawerHeader(t("حول والمساعدة", "About & help"))
+        drawerItem(t("ℹ حول رفيق", "ℹ About Rafiq")) { showAbout() }
+        drawerItem(t("❓ المساعدة", "❓ Help")) { showHelp() }
+        drawerItem(t("تسجيل الخروج", "Log out")) { logout() }
         drawer.addView(TextView(this).apply {
             text = t("رفيق — الإصدار $versionName", "Rafiq — version $versionName")
             textSize = 13f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
@@ -735,6 +759,18 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
                 "Log in or create an account; the code arrives on Telegram")
             textSize = 16f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(16))
+        })
+        val totalMsgs = loadChats().let { chats ->
+            var n = 0
+            for (i in 0 until chats.length()) n += chats.getJSONObject(i).optJSONArray("msgs")?.length() ?: 0
+            n
+        }
+        val (level, levelName) = Brain.levelFor(totalMsgs)
+        box.addView(TextView(this).apply {
+            text = t("المعرّف: ${Brain.profileId(prefs.getString("phone", null))}\nالمستوى $level — $levelName ($totalMsgs رسالة حقيقية)",
+                "ID: ${Brain.profileId(prefs.getString("phone", null))}\nLevel $level — $levelName ($totalMsgs real messages)")
+            textSize = 16f; gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(10))
         })
         val nameField = EditText(this).apply {
             hint = t("اسمك", "Your name"); textSize = 18f
@@ -1065,6 +1101,212 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
         try { startActivityForResult(intent, 43) } catch (e: Exception) { say("مش قادر أفتح الصور دلوقتي.") }
     }
 
+    private fun openNotificationSettings() {
+        try {
+            val i = if (Build.VERSION.SDK_INT >= 26)
+                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+            else Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName"))
+            startActivity(i)
+        } catch (e: Exception) { say("مش قادر أفتح إعدادات الإشعارات دلوقتي.", speak = false) }
+    }
+
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle(t("حول رفيق", "About Rafiq"))
+            .setMessage(t("رفيق — مساعدك الذكي دائمًا. الإصدار $versionName.\nبرنامج مجاني تمامًا، محدش يطلب منك فلوس أبدًا.",
+                "Rafiq — your smart assistant, always. Version $versionName. Completely free."))
+            .setPositiveButton(t("تمام", "OK"), null).show()
+    }
+
+    private fun showHelp() {
+        AlertDialog.Builder(this)
+            .setTitle(t("المساعدة", "Help"))
+            .setMessage(t("جرّب تقول: «فكرني بعد ساعة اشرب ميه»، «مواقيت الصلاة»، «ارسملي قطة»، «يا رفيق افتح يوتيوب»، أو افتح الأدوات الذكية من القائمة.",
+                "Try: remind me, prayer times, draw a cat, open YouTube, or open Smart tools from the menu."))
+            .setPositiveButton(t("تمام", "OK"), null).show()
+    }
+
+    private fun showSettings() {
+        val items = arrayOf(
+            if (isDark()) t("🌙 الوضع الليلي: شغال", "🌙 Dark mode: on") else t("☀ الوضع الليلي: مقفول", "☀ Dark mode: off"),
+            t("🌐 اللغة", "🌐 Language"),
+            t("🔤 حجم الخط", "🔤 Font size"),
+            t("🔔 الإشعارات", "🔔 Notifications"),
+            t("🔒 الخصوصية", "🔒 Privacy"),
+            t("💾 نسخ احتياطي للمحادثات", "💾 Back up chats"),
+            t("⬆ التحديث — الإصدار $versionName", "⬆ Update — version $versionName")
+        )
+        AlertDialog.Builder(this)
+            .setTitle(t("الإعدادات", "Settings"))
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> { prefs.edit().putBoolean("dark_mode", !isDark()).apply(); recreate() }
+                    1 -> showLanguage()
+                    2 -> showFontSize()
+                    3 -> openNotificationSettings()
+                    4 -> AlertDialog.Builder(this)
+                        .setTitle(t("الخصوصية", "Privacy"))
+                        .setMessage(t("محادثاتك وتذكيراتك محفوظة على موبايلك. رقمك مش بيظهر لحد، وكود الدخول بيوصلك على تليجرام من بوت رسيل. البرنامج مجاني تمامًا.",
+                            "Your chats and reminders stay on your phone. Your number is never shown to anyone. Completely free."))
+                        .setPositiveButton(t("تمام", "OK"), null).show()
+                    5 -> backupChats()
+                    6 -> { updateShown = false; checkUpdate(); say("بدوّر على تحديث جديد دلوقتي.", speak = false) }
+                }
+            }.show()
+    }
+
+    private fun showFontSize() {
+        val options = arrayOf(t("صغير", "Small"), t("عادي", "Normal"), t("كبير", "Large"))
+        AlertDialog.Builder(this)
+            .setTitle(t("حجم الخط", "Font size"))
+            .setItems(options) { _, which ->
+                prefs.edit().putFloat("font_scale", listOf(0.9f, 1f, 1.18f)[which]).apply()
+                recreate()
+            }.show()
+    }
+
+    private fun backupChats() {
+        val text = prefs.getString("chats", "[]") ?: "[]"
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, t("نسخة احتياطية — محادثات رفيق", "Rafiq chats backup"))
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        try { startActivity(Intent.createChooser(send, t("احفظ النسخة الاحتياطية", "Save backup"))) }
+        catch (e: Exception) { say("مش قادر أفتح المشاركة دلوقتي.", speak = false) }
+    }
+
+    private fun toolPrompt(title: String, hint: String, action: (String) -> Unit) {
+        val field = EditText(this).apply {
+            this.hint = hint; textSize = 17f; minLines = 3; gravity = Gravity.TOP or Gravity.START
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title).setView(field)
+            .setPositiveButton(t("نفّذ", "Run")) { _, _ ->
+                val v = field.text.toString().trim()
+                if (v.isNotEmpty()) action(v) else say("اكتب النص الأول.", speak = false)
+            }
+            .setNegativeButton(t("إلغاء", "Cancel"), null).show()
+    }
+
+    private fun showSmartTools() {
+        val items = arrayOf(
+            t("📝 تلخيص", "📝 Summarize"),
+            t("✍ مساعد كتابة", "✍ Writing assistant"),
+            t("🌐 ترجمة فورية", "🌐 Instant translate"),
+            t("💡 مولد أفكار", "💡 Idea generator"),
+            t("🔎 بحث ذكي", "🔎 Smart search"),
+            t("🎙 تحويل كلام لنص", "🎙 Speech to text")
+        )
+        AlertDialog.Builder(this)
+            .setTitle(t("الأدوات الذكية", "Smart tools"))
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> toolPrompt(items[0], t("الصق النص الطويل هنا", "Paste long text")) {
+                        say("الملخص:\n" + Brain.summarize(it), speak = false)
+                    }
+                    1 -> toolPrompt(items[1], t("اكتب الموضوع", "Topic")) {
+                        say(Brain.writingHelp(it), speak = false)
+                    }
+                    2 -> toolPrompt(items[2], t("اكتب الجملة عربي أو إنجليزي", "Arabic or English sentence")) { txt ->
+                        say("بترجم دلوقتي…", speak = false)
+                        Thread {
+                            val out = translateAuto(txt)
+                            handler.post { say(out, speak = false) }
+                        }.start()
+                    }
+                    3 -> toolPrompt(items[3], t("اكتب فكرتك أو مجالك", "Your idea or field")) {
+                        say("أفكار لـ$it:\n" + Brain.ideas(it), speak = false)
+                    }
+                    4 -> toolPrompt(items[4], t("ابحث عن إيه؟", "Search for what?")) { handle("ابحث عن $it") }
+                    5 -> startListening()
+                }
+            }.show()
+    }
+
+    private fun translateAuto(text: String): String {
+        val arabic = text.any { it in '؀'..'ۿ' }
+        return try {
+            val pair = if (arabic) "ar|en" else "en|ar"
+            val url = "https://api.mymemory.translated.net/get?q=" +
+                java.net.URLEncoder.encode(text, "UTF-8") + "&langpair=" + pair
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 8000; conn.readTimeout = 8000
+            val body = conn.inputStream.bufferedReader().readText()
+            val out = JSONObject(body).optJSONObject("responseData")?.optString("translatedText").orEmpty()
+            if (out.isBlank()) "الترجمة مش متاحة دلوقتي، جرّب تاني بعد دقيقة." else out
+        } catch (e: Exception) { "الترجمة مش متاحة دلوقتي، اتأكد من النت وجرّب تاني." }
+    }
+
+    /** شبكة نماذج: روابط رسمية خارجية، مش النماذج نفسها من جوه بدون مفاتيح. */
+    private fun showModels() {
+        val models = listOf(
+            "ChatGPT" to "https://chatgpt.com",
+            "Gemini" to "https://gemini.google.com",
+            "Claude" to "https://claude.ai",
+            "Grok" to "https://grok.com",
+            "Mistral" to "https://chat.mistral.ai",
+            "DeepSeek" to "https://chat.deepseek.com",
+            "Copilot" to "https://copilot.microsoft.com",
+            "Meta AI" to "https://www.meta.ai",
+            "Perplexity" to "https://www.perplexity.ai"
+        )
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        box.addView(TextView(this).apply {
+            text = t("دي روابط المواقع الرسمية للنماذج وبتفتح بره رفيق، مش النماذج نفسها من جوه (دي محتاجة مفاتيح مدفوعة). أدوات رفيق وإبداعاته تحت.",
+                "Official external links — not the models inside Rafiq (that needs paid keys). Rafiq tools and creations below.")
+            textSize = 14f; setPadding(0, 0, 0, dp(10))
+        })
+        var row: LinearLayout? = null
+        models.forEachIndexed { i, (name, url) ->
+            if (i % 3 == 0) {
+                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                box.addView(row)
+            }
+            row!!.addView(Button(this).apply {
+                text = name; textSize = 14f; setTextColor(Color.WHITE)
+                background = rounded(green, 14)
+                setOnClickListener {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    catch (e: Exception) { say("مش قادر أفتح الرابط دلوقتي.", speak = false) }
+                }
+            }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        }
+        box.addView(TextView(this).apply {
+            text = t("أدوات وإبداعات رفيق", "Rafiq tools & creations")
+            textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(14), 0, dp(6))
+        })
+        val creations = listOf(
+            t("🎨 إنشاء صورة", "🎨 Create image") to { showImages() },
+            t("🖼 تحليل صورة", "🖼 Analyze image") to { showImages() },
+            t("📝 تلخيص وكتابة وترجمة وبحث", "📝 Summarize, write, translate, search") to { showSmartTools() },
+            t("💻 أكواد", "💻 Code") to { toolPrompt(t("أكواد", "Code"), t("اكتب طلب الكود", "Code request")) { handle("ابحث عن $it") } },
+            t("🎬 فيديو ومونتاج", "🎬 Video & montage") to { showMontage() },
+            t("💡 أفكار", "💡 Ideas") to { toolPrompt(t("مولد أفكار", "Idea generator"), t("مجالك أو فكرتك", "Field or idea")) { say(Brain.ideas(it), speak = false) } },
+            t("🎵 موسيقى", "🎵 Music") to {
+                say("توليد موسيقى بالذكاء مش متاح مجانًا بشكل موثوق دلوقتي، فمش هعملك حاجة وهمية. أقدر أعملك مونتاج فيديو بصورك.", speak = false)
+            }
+        )
+        creations.forEach { (label, action) ->
+            box.addView(Button(this).apply {
+                text = label; textSize = 16f; setTextColor(mainText())
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                background = rounded(cardColor(), 12)
+                setPadding(dp(14), 0, dp(14), 0)
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(-1, dp(50)).apply { setMargins(0, dp(4), 0, dp(4)) })
+        }
+        AlertDialog.Builder(this)
+            .setTitle(t("رفيق AI Agent", "Rafiq AI Agent"))
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(t("تمام", "OK"), null).show()
+    }
+
     private fun showLanguage() {
         val options = arrayOf("العربية (مصري)", "English")
         AlertDialog.Builder(this)
@@ -1183,9 +1425,9 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
 
     private fun bubble(text: String, mine: Boolean) {
         val tv = TextView(this).apply {
-            this.text = text; textSize = 17f
-            setTextColor(if (mine) Color.WHITE else ink)
-            background = rounded(if (mine) green else Color.WHITE, 18)
+            this.text = text; textSize = 17f * fontScale()
+            setTextColor(if (mine) Color.WHITE else mainText())
+            background = rounded(if (mine) green else cardColor(), 18)
             setPadding(dp(14), dp(9), dp(14), dp(9))
         }
         if (mine) {

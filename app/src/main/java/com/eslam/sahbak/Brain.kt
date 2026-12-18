@@ -283,6 +283,57 @@ object Brain {
     /** عناصر الشاشة الرئيسية ما تتحدّثش قبل بنائها (شاشة الدخول الأول). */
     fun shouldRefreshUi(uiReady: Boolean): Boolean = uiReady
 
+    /** تلخيص استخراجي حقيقي: أهم جمل النص حسب تكرار كلماته. */
+    fun summarize(text: String, maxSentences: Int = 3): String {
+        val sentences = text.split(Regex("[.!؟?\n]+")).map { it.trim() }.filter { it.length > 12 }
+        if (sentences.size <= maxSentences) return sentences.joinToString(". ")
+        val freq = mutableMapOf<String, Int>()
+        normalize(text).split(Regex("\\s+")).filter { it.length > 3 }.forEach { freq[it] = (freq[it] ?: 0) + 1 }
+        return sentences.withIndex()
+            .sortedByDescending { (_, sent) -> normalize(sent).split(Regex("\\s+")).sumOf { freq[it] ?: 0 } }
+            .take(maxSentences).sortedBy { it.index }
+            .joinToString(". ") { it.value }
+    }
+
+    /** مولد أفكار محلي: زوايا عملية حوالين الموضوع. */
+    fun ideas(topic: String): String {
+        val t = topic.trim().ifBlank { "مشروعك" }
+        return listOf(
+            "ابدأ بـ$t في نسخة صغيرة تتجرب في يوم واحد، وخد رأي أول 5 أشخاص.",
+            "اعمل محتوى قصير يشرح فايدة $t بمثال حقيقي من يومك.",
+            "قارن $t ببديلين موجودين واكتب الفرق في سطر واحد لكل بديل.",
+            "حوّل $t لخدمة لشريحة محددة بسعر بداية صغير، وبعدين وسّع.",
+            "اسأل 10 أشخاص: إيه أصعب حاجة في $t؟ وابنِ الحل على إجاباتهم."
+        ).joinToString("\n") { "• $it" }
+    }
+
+    /** مساعد كتابة: هيكل جاهز يتعبى. */
+    fun writingHelp(topic: String): String {
+        val t = topic.trim().ifBlank { "الموضوع" }
+        return "عنوان مقترح: كل اللي محتاج تعرفه عن $t\n\n" +
+            "المقدمة: سطرين عن المشكلة وليه $t مهم دلوقتي.\n" +
+            "النقط الأساسية: 3 نقط، كل نقطة بمثال عملي.\n" +
+            "الخلاصة: أهم خطوة تتعمل النهاردة، ودعوة واضحة لفعل واحد."
+    }
+
+    /** مستوى حقيقي من عدد الرسائل الفعلي، بدون أرقام وهمية. */
+    fun levelFor(messages: Int): Pair<Int, String> = when {
+        messages >= 500 -> 5 to "خبير رفيق"
+        messages >= 200 -> 4 to "محترف"
+        messages >= 80 -> 3 to "متقدم"
+        messages >= 25 -> 2 to "نشيط"
+        else -> 1 to "مبتدئ"
+    }
+
+    /** معرّف ثابت مشتق من الرقم بدون إظهاره. */
+    fun profileId(phone: String?): String {
+        val digits = phone?.filter { it.isDigit() }.orEmpty()
+        if (digits.isBlank()) return "RF-GUEST"
+        var h = 0
+        for (c in digits) h = (h * 31 + c.code) and 0xFFFFFF
+        return "RF-" + h.toString(16).uppercase().padStart(6, '0')
+    }
+
     /** ترحيب كارت الترحيب بسطر واحد بالاسم كامل (الخط بيصغر تلقائيًا). */
     fun greetingText(salutation: String, name: String?): String {
         val full = name?.trim()?.replace(Regex("\\s+"), " ")

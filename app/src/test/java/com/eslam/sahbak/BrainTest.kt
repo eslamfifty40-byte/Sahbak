@@ -208,6 +208,21 @@ class BrainTest {
         assertEquals("صباح الخير، أنا رفيق", Brain.greetingText("صباح الخير", "  "))
     }
 
+    @Test fun smartToolsReal() {
+        val long = "الذكاء الاصطناعي بيغير الشغل بسرعة كبيرة في مصر والعالم. " +
+            "الشركات بتستخدم الذكاء الاصطناعي في خدمة العملاء والبرمجة والتسويق. " +
+            "الطقس النهاردة حار في القاهرة مع رياح خفيفة. " +
+            "تعلم الذكاء الاصطناعي بقى مهارة أساسية لأي شغل حديث."
+        val sum = Brain.summarize(long, 2)
+        assertTrue(sum.contains("الذكاء"))
+        assertTrue(Brain.ideas("تطبيق توصيل").contains("تطبيق توصيل"))
+        assertTrue(Brain.writingHelp("التسويق").contains("التسويق"))
+        assertEquals(1, Brain.levelFor(3).first)
+        assertEquals(3, Brain.levelFor(100).first)
+        assertTrue(Brain.profileId("+201012345678").startsWith("RF-"))
+        assertEquals("RF-GUEST", Brain.profileId(null))
+    }
+
     @Test fun searchQuestionDetection() {
         assertTrue(Brain.isSearchQuestion("ابحث عن القاهرة"))
         assertTrue(Brain.isSearchQuestion("مين هو نجيب محفوظ"))
