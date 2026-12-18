@@ -283,6 +283,12 @@ object Brain {
     /** عناصر الشاشة الرئيسية ما تتحدّثش قبل بنائها (شاشة الدخول الأول). */
     fun shouldRefreshUi(uiReady: Boolean): Boolean = uiReady
 
+    /** ترحيب الهيدر بسطر واحد: الاسم الأول بس عشان الكلام ما يتكسرش. */
+    fun greetingText(salutation: String, name: String?): String {
+        val first = name?.trim()?.split(Regex("\\s+"))?.firstOrNull { it.isNotBlank() }
+        return if (first != null) "$salutation يا $first" else "$salutation، أنا رفيق"
+    }
+
     val jokes = listOf(
         "مرة واحد اشترى ساعة ضد الميه، حطها في الحوض وفضل مستنيها تعوم.",
         "مرة نملة اتجوزت فيل، وبعد سنة جابوا نملة شايلة الفيل وبتقول ده ابني بس واخد من ابوه.",

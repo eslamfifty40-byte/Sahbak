@@ -77,7 +77,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.15"
+    private val versionName = "1.0.16"
     private val OTP_URL = "https://wqfoeyxwofkabcpdvzzb.supabase.co/functions/v1/raseel-otp"
     private var uiReady = false
     private var callMode = false
@@ -227,50 +227,58 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
+        // هيدر سطر واحد مرتب: روبوت صغير يمين، ترحيب بسطر واحد وحالة تحته،
+        // واتصال وقاهرة و☰ شمال على الحرف — بمقاسات مضغوطة عشان الترحيب ما يتكسرش
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(2))
+            setPadding(dp(8), dp(8), dp(8), dp(2))
         }
         character = CharacterView(this)
-        topBar.addView(character, LinearLayout.LayoutParams(dp(64), dp(64)))
+        topBar.addView(character, LinearLayout.LayoutParams(dp(52), dp(52)))
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), 0, dp(8), 0)
+            setPadding(dp(6), 0, dp(6), 0)
         }
         greeting = TextView(this).apply {
-            textSize = 19f; setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setAutoSizeTextTypeUniformWithConfiguration(12, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
         }
-        titleCol.addView(greeting)
+        titleCol.addView(greeting, LinearLayout.LayoutParams(-1, -2))
         statusLine = TextView(this).apply {
             text = t("أنا سامعك", "I'm listening")
-            textSize = 14f; setTextColor(green)
+            textSize = 13f; setTextColor(green)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        titleCol.addView(statusLine)
+        titleCol.addView(statusLine, LinearLayout.LayoutParams(-1, -2))
         topBar.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
         topBar.addView(Button(this).apply {
-            text = "📹"; textSize = 20f; setTextColor(Color.WHITE)
+            text = "📹"; textSize = 17f; setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(green, 16)
+            background = rounded(green, 14)
             contentDescription = t("مكالمة فيديو مع رفيق", "Video call with Rafiq")
             setOnClickListener { showVideoCall() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4); marginEnd = dp(4) })
+        }, LinearLayout.LayoutParams(dp(42), dp(44)).apply { marginStart = dp(3); marginEnd = dp(3) })
         tempChip = TextView(this).apply {
             text = t("القاهرة …", "Cairo …")
-            textSize = 15f; setTextColor(green); typeface = Typeface.DEFAULT_BOLD
-            background = rounded(Color.WHITE, 20)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            textSize = 13f; setTextColor(green); typeface = Typeface.DEFAULT_BOLD
+            background = rounded(Color.WHITE, 18)
+            setPadding(dp(9), dp(7), dp(9), dp(7))
+            maxLines = 1
         }
         topBar.addView(tempChip)
         // الثلاث شرط على الحرف شمال بعد القاهرة
         topBar.addView(Button(this).apply {
-            text = "☰"; textSize = 24f; setTextColor(green)
+            text = "☰"; textSize = 21f; setTextColor(green)
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(Color.WHITE, 16)
+            background = rounded(Color.WHITE, 14)
             contentDescription = t("القائمة", "Menu")
             setOnClickListener { openDrawer() }
-        }, LinearLayout.LayoutParams(dp(54), dp(48)).apply { marginStart = dp(6) })
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(4) })
         root.addView(topBar)
 
 
@@ -1016,7 +1024,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
         val name = prefs.getString("name", null)
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val salutation = if (hour < 12) "صباح الخير" else "مساء الخير"
-        greeting.text = if (name != null) "$salutation يا $name" else "$salutation، أنا رفيق"
+        greeting.text = Brain.greetingText(salutation, name)
     }
 
     private fun refreshRemindersCard() {
