@@ -132,7 +132,7 @@ object Brain {
         ).findAll(n).firstOrNull { m ->
             // لازم «الساعة» أو نقطتين أو صباحًا/مساءً، عشان رقم عابر ما يبقاش ميعاد
             val before = n.substring(0, m.range.first)
-            before.trimEnd().endsWith("الساعه") || m.value.contains(':') ||
+            before.trimEnd().endsWith("الساعه") || m.value.startsWith("الساعه") || m.value.contains(':') ||
                 m.groupValues[5].isNotEmpty() || m.groupValues[3].isNotEmpty()
         }
         if (clock != null) {
