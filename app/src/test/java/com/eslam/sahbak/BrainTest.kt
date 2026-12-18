@@ -111,6 +111,18 @@ class BrainTest {
         assertTrue(Brain.chatTitle("ا".repeat(50)).endsWith("…"))
     }
 
+    @Test fun alarmCommand() {
+        val r = Brain.parseReminder("يا رفيق اظبط المنبه على الساعة 9")
+        assertNotNull(r); assertEquals(9, r!!.hour); assertEquals(0, r.minute)
+        assertTrue(Brain.isReminderCommand("اظبط المنبه على الساعة 9 الصبح"))
+    }
+
+    @Test fun callTarget() {
+        assertEquals("احمد", Brain.extractCallTarget("يا رفيق اتصل باحمد"))
+        assertEquals("ماما", Brain.extractCallTarget("كلم ماما"))
+        assertNull(Brain.extractCallTarget("مواقيت الصلاة"))
+    }
+
     @Test fun healthCasesComplete() {
         assertEquals(13, HealthData.cases.size)
         for (c in HealthData.cases) {

@@ -66,7 +66,16 @@ object Brain {
 
     /** هل الجملة أمر تذكير؟ («فكره...» و«رن عليا» زي «فكرني») */
     fun isReminderCommand(raw: String): Boolean =
-        triggerRegex.containsMatchIn(normalize(raw))
+        triggerRegex.containsMatchIn(normalize(raw)) || normalize(raw).contains("المنبه")
+
+    /** اسم جهة الاتصال من «اتصل بفلان» / «كلم فلان». */
+    fun extractCallTarget(raw: String): String? {
+        val n = normalize(raw)
+        val m = Regex("(?:اتصل|كلم|اتصل علي|رن علي)\s+ب?(.+)").find(n) ?: return null
+        val name = m.groupValues[1].trim().removePrefix("ب").trim()
+        if (name.isEmpty() || name.contains("رفيق")) return null
+        return name
+    }
 
     private fun numValue(token: String): Int? =
         token.toIntOrNull() ?: numberWords[token]
@@ -78,6 +87,7 @@ object Brain {
      */
     fun parseReminder(raw: String): ReminderSpec? {
         var n = normalize(raw)
+        if (n.contains("المنبه") && !triggerRegex.containsMatchIn(n)) n = "فكرني $n"
         if (!triggerRegex.containsMatchIn(n)) return null
         // مسافة بين الحرف والرقم: «الساعه5» تبقى «الساعه 5»، و«و5» تبقى «و 5»
         n = n.replace(Regex("(?<=[\\p{L}])(?=\\d)"), " ")
@@ -87,11 +97,13 @@ object Brain {
         fun cleanText(s: String): String {
             var t = s
             t = triggerRegex.replace(t, " ")
+            t = t.replace(Regex("اظبط|اضبط|ظبط|المنبه|يا رفيق|رفيق"), " ")
             t = t.replace(Regex("\\b(او|و)\\s*$"), " ")
             t = t.replace(Regex("^\\s*(او|و|ب|ان|اني|عشان|علشان|لما|في)\\s+"), " ")
             t = t.replace(Regex("\\s+"), " ").trim().trim('ب').trim()
             if (t.startsWith("الدواء") || t.startsWith("دواء")) return "اخد $t".replace("اخد الدواء", "اخد الدواء")
-            return t.ifEmpty { "التذكير اللي طلبته" }
+            t = t.replace(Regex("^\s*علي\s+"), " ").trim()
+            return t.ifEmpty { "المنبه" }
         }
         fun textAround(range: IntRange): String =
             cleanText(n.substring(0, range.first) + " " + n.substring(range.last + 1))

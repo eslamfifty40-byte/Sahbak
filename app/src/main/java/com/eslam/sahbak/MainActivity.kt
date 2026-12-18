@@ -72,7 +72,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.3"
+    private val versionName = "1.0.4"
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -95,6 +95,107 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             say(hello, speak = false)
         }
         checkUpdate()
+        handleWakeIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWakeIntent(intent)
+    }
+
+    private fun handleWakeIntent(intent: Intent?) {
+        val command = intent?.getStringExtra("voice_command")
+        if (!command.isNullOrBlank()) {
+            handler.postDelayed({ handle(command) }, 600)
+        } else if (intent?.getBooleanExtra("start_listening", false) == true) {
+            handler.postDelayed({
+                say("أيوه، أنا سامعك. قول طلبك.", speak = true)
+                handler.postDelayed({ startListening() }, 1400)
+            }, 500)
+        }
+    }
+
+    private fun toggleWake(on: Boolean) {
+        if (on) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7)
+                say("وافق على الميكروفون الأول، وبعدين شغّل النداء من القائمة تاني.", speak = false)
+                return
+            }
+            ensureReminderPermissions()
+            prefs.edit().putBoolean("wake_on", true).apply()
+            val svc = Intent(this, WakeService::class.java)
+            try {
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc) else startService(svc)
+                say("شغّلت النداء. هتلاقي إشعار ظاهر إن رفيق بيسمع، وقول «يا رفيق» وبعدها طلبك. " +
+                    "دي مش بصمة صوت أمنية، ولو الشاشة مقفولة تمامًا أندرويد ممكن يوقف السمع على بعض الأجهزة.")
+            } catch (e: Exception) {
+                prefs.edit().putBoolean("wake_on", false).apply()
+                say("مش قادر أشغّل النداء دلوقتي، جرّب تاني.", speak = false)
+            }
+        } else {
+            prefs.edit().putBoolean("wake_on", false).apply()
+            try { stopService(Intent(this, WakeService::class.java)) } catch (e: Exception) { }
+            say("قفلت النداء الصوتي.", speak = false)
+        }
+    }
+
+    private var pendingCallName: String? = null
+
+    private fun callContact(name: String) {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            pendingCallName = name
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 21)
+            say("وافق على إذن جهات الاتصال الأول، وبعدين قولّي اتصل بمين تاني.", speak = false)
+            return
+        }
+        var foundName: String? = null
+        var foundNumber: String? = null
+        try {
+            val cursor = contentResolver.query(
+                android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER
+                ), null, null, null
+            )
+            cursor?.use {
+                while (it.moveToNext()) {
+                    val display = it.getString(0) ?: continue
+                    if (Brain.normalize(display).contains(Brain.normalize(name))) {
+                        foundName = display; foundNumber = it.getString(1); break
+                    }
+                }
+            }
+        } catch (e: Exception) { }
+        if (foundName == null || foundNumber.isNullOrBlank()) {
+            say("مش لاقي جهة اتصال اسمها «$name» على موبايلك. اتأكد من الاسم وقولّي تاني.")
+            return
+        }
+        val targetName = foundName!!
+        val targetNumber = foundNumber!!
+        AlertDialog.Builder(this)
+            .setTitle("اتصل بـ$targetName؟")
+            .setMessage("الرقم: $targetNumber\nأتصل دلوقتي؟")
+            .setPositiveButton("اتصل") { _, _ -> placeCall(targetName, targetNumber) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun placeCall(name: String, number: String) {
+        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            try {
+                startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
+                say("فتحتلك رقم $name، دوس اتصال بنفسك عشان إذن الاتصال مش مفعّل.")
+            } catch (e: Exception) { say("مش قادر أفتح الاتصال دلوقتي.", speak = false) }
+            requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 22)
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:$number")))
+            say("بتصل بـ$name دلوقتي.")
+        } catch (e: Exception) { say("الاتصال مكملش، جرّب تاني.", speak = false) }
     }
 
     // ---------- الواجهة: شاشة نضيفة + قائمة ☰ جانبية ----------
@@ -334,6 +435,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             say(if (voiceOn) "الصوت بقى شغال." else "الصوت بقى ساكت.", speak = false)
         }
         drawerItem(t("لغة التطبيق", "App language")) { showLanguage() }
+        val wakeOn = prefs.getBoolean("wake_on", false)
+        drawerItem(if (wakeOn) t("النداء «يا رفيق»: شغال", "Wake word: on") else t("النداء «يا رفيق»: مقفول", "Wake word: off")) {
+            toggleWake(!wakeOn)
+        }
         drawer.addView(TextView(this).apply {
             text = t("رفيق — الإصدار $versionName", "Rafiq — version $versionName")
             textSize = 13f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
@@ -821,8 +926,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     // ---------- فهم الطلب والرد ----------
-    private fun handle(raw: String) {
-        bubble(raw, mine = true)
+    private fun handle(rawIn: String) {
+        val raw = rawIn.replace("يا رفيق", "").replace("ياسطى رفيق", "").trim()
+            .ifEmpty { rawIn }
+        bubble(rawIn, mine = true)
         setMood(Mood.THINKING, "بيفكر…")
         val n = Brain.normalize(raw)
         val name = prefs.getString("name", null)
@@ -830,6 +937,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         handler.postDelayed({
             when {
+                Brain.extractCallTarget(raw) != null -> callContact(Brain.extractCallTarget(raw)!!)
                 Brain.isReminderCommand(raw) -> setReminder(raw)
                 Brain.containsAny(n, "مواقيت الصلاه", "الصلاه", "اصلي", "الاذان", "الفجر", "المغرب امتى") -> fetchPrayer()
                 Brain.containsAny(n, "الطقس", "الجو", "الحراره", "هتمطر") -> fetchWeather()
