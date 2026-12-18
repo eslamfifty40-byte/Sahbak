@@ -71,7 +71,7 @@ object Brain {
     /** اسم جهة الاتصال من «اتصل بفلان» / «كلم فلان». */
     fun extractCallTarget(raw: String): String? {
         val n = normalize(raw)
-        val m = Regex("(?:اتصل|كلم|اتصل علي|رن علي)\s+ب?(.+)").find(n) ?: return null
+        val m = Regex("(?:اتصل|كلم|اتصل علي|رن علي)\\s+ب?(.+)").find(n) ?: return null
         val name = m.groupValues[1].trim().removePrefix("ب").trim()
         if (name.isEmpty() || name.contains("رفيق")) return null
         return name
@@ -102,7 +102,7 @@ object Brain {
             t = t.replace(Regex("^\\s*(او|و|ب|ان|اني|عشان|علشان|لما|في)\\s+"), " ")
             t = t.replace(Regex("\\s+"), " ").trim().trim('ب').trim()
             if (t.startsWith("الدواء") || t.startsWith("دواء")) return "اخد $t".replace("اخد الدواء", "اخد الدواء")
-            t = t.replace(Regex("^\s*علي\s+"), " ").trim()
+            t = t.replace(Regex("^\\s*علي\\s+"), " ").trim()
             return t.ifEmpty { "المنبه" }
         }
         fun textAround(range: IntRange): String =
