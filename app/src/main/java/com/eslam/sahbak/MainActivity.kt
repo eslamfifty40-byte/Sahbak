@@ -73,7 +73,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.9"
+    private val versionName = "1.0.10"
     private var uiReady = false
     private var callMode = false
 
@@ -1224,9 +1224,8 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
 
     // ---------- فهم الطلب والرد ----------
     private fun handle(rawIn: String) {
-        val raw = rawIn.replace("يا رفيق", "").replace("ياسطى رفيق", "").trim()
+        val raw = rawIn.replace("يا رفيق", "").replace("ياسطى رفيق", "").trim().ifEmpty { rawIn }
         if (callMode && Brain.isEndCall(raw)) { toggleCallMode(); return }
-            .ifEmpty { rawIn }
         bubble(rawIn, mine = true)
         setMood(Mood.THINKING, "بيفكر…")
         val n = Brain.normalize(raw)
