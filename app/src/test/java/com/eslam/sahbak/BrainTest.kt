@@ -99,6 +99,18 @@ class BrainTest {
         assertFalse(en.any { it in '\u0600'..'\u06FF' })
     }
 
+    @Test fun voiceDialectNames() {
+        assertTrue(Brain.voiceDialectLabel("EG").contains("مصري"))
+        assertTrue(Brain.voiceDialectLabel("SA").contains("خليجي"))
+        assertTrue(Brain.voiceDialectLabel("").contains("فصحى"))
+    }
+
+    @Test fun chatTitles() {
+        assertEquals("محادثة جديدة", Brain.chatTitle(null))
+        assertEquals("مواقيت الصلاة", Brain.chatTitle("مواقيت الصلاة"))
+        assertTrue(Brain.chatTitle("ا".repeat(50)).endsWith("…"))
+    }
+
     @Test fun healthCasesComplete() {
         assertEquals(13, HealthData.cases.size)
         for (c in HealthData.cases) {

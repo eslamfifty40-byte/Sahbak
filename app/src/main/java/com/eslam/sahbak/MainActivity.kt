@@ -21,7 +21,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
-import android.widget.HorizontalScrollView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -58,6 +58,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var chatBox: LinearLayout
     private lateinit var chatScroll: ScrollView
     private lateinit var input: EditText
+    private lateinit var drawer: LinearLayout
+    private lateinit var scrim: View
+    private var currentChatId: Long = 0
+    private var recording = true
+    private val lang: String get() = prefs.getString("app_lang", "ar") ?: "ar"
+    private fun t(ar: String, en: String) = if (lang == "en") en else ar
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -66,7 +72,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.2"
+    private val versionName = "1.0.3"
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -81,56 +87,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         refreshGreeting()
         refreshRemindersCard()
         fetchTemperatureChip()
-        val name = prefs.getString("name", null)
-        val hello = if (name != null) "أهلًا بيك يا $name، أنا رفيق. قولّي أقدر أساعدك في ايه؟"
-            else "أهلًا بيك، أنا رفيق. قولّي اسمك الأول، وبعدين اطلب اللي انت عاوزه."
-        say(hello, speak = false)
+        loadCurrentChat()
+        if (chatBox.childCount == 0) {
+            val name = prefs.getString("name", null)
+            val hello = if (name != null) "أهلًا بيك يا $name، أنا رفيق. قولّي أقدر أساعدك في ايه؟"
+                else "أهلًا بيك، أنا رفيق. قولّي اسمك الأول، وبعدين اطلب اللي انت عاوزه."
+            say(hello, speak = false)
+        }
         checkUpdate()
     }
 
-    // ---------- الواجهة: نفس ترتيب الوظائف بهويتنا ----------
+    // ---------- الواجهة: شاشة نضيفة + قائمة ☰ جانبية ----------
     private fun buildUi() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val frame = FrameLayout(this).apply {
             setBackgroundColor(cream)
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
 
-        // شريط فوق: حرارة + جرس تذكيرات + صوت
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(2))
+            setPadding(dp(10), dp(10), dp(10), dp(2))
         }
+        topBar.addView(Button(this).apply {
+            text = "☰"; textSize = 24f; setTextColor(green)
+            typeface = Typeface.DEFAULT_BOLD
+            background = rounded(Color.WHITE, 16)
+            contentDescription = t("القائمة", "Menu")
+            setOnClickListener { openDrawer() }
+        }, LinearLayout.LayoutParams(dp(54), dp(48)))
+        topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         tempChip = TextView(this).apply {
-            text = "القاهرة …"
+            text = t("القاهرة …", "Cairo …")
             textSize = 15f; setTextColor(green); typeface = Typeface.DEFAULT_BOLD
             background = rounded(Color.WHITE, 20)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
         }
         topBar.addView(tempChip)
-        topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        val bell = Button(this).apply {
-            text = "التذكيرات"
-            textSize = 15f; setTextColor(green)
-            background = rounded(Color.WHITE, 20)
-            setOnClickListener { showReminders() }
-        }
-        topBar.addView(bell, LinearLayout.LayoutParams(-2, dp(42)))
-        val soundBtn = Button(this).apply {
-            text = "الصوت: شغال"
-            textSize = 15f; setTextColor(green)
-            background = rounded(Color.WHITE, 20)
-            setOnClickListener {
-                voiceOn = !voiceOn
-                text = if (voiceOn) "الصوت: شغال" else "الصوت: ساكت"
-                if (!voiceOn) tts?.stop()
-            }
-        }
-        topBar.addView(soundBtn, LinearLayout.LayoutParams(-2, dp(42)).apply { marginStart = dp(8) })
         root.addView(topBar)
 
-        // ترحيب بالاسم
         greeting = TextView(this).apply {
             textSize = 22f; setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -138,51 +137,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(greeting)
         statusLine = TextView(this).apply {
-            text = "أنا سامعك"
+            text = t("أنا سامعك", "I'm listening")
             textSize = 15f; setTextColor(green); gravity = Gravity.CENTER
         }
         root.addView(statusLine)
 
-        // الشخصية الكبيرة في النص
         character = CharacterView(this)
-        root.addView(character, LinearLayout.LayoutParams(-1, dp(150)))
+        root.addView(character, LinearLayout.LayoutParams(-1, dp(170)))
 
-        // شريط أدوات سريع: صفين كاملين بدون قص
-        fun toolRow(items: List<Pair<String, () -> Unit>>) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(dp(10), dp(2), dp(10), dp(2))
-            }
-            for ((label, action) in items) {
-                row.addView(Button(this).apply {
-                    text = label; textSize = 15f; setTextColor(Color.WHITE)
-                    typeface = Typeface.DEFAULT_BOLD
-                    background = rounded(green, 14)
-                    setPadding(dp(2), 0, dp(2), 0)
-                    setOnClickListener { action() }
-                }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(6) })
-            }
-            root.addView(row)
-        }
-        toolRow(listOf(
-            "اتكلم" to { startListening() },
-            "الصلاة" to { handle("مواقيت الصلاة") },
-            "الطقس" to { handle("الطقس") },
-            "الدولار" to { handle("سعر الدولار") },
-            "حاسبة" to { showCalculator() }
-        ))
-        toolRow(listOf(
-            "محادثة جديدة" to { newChat() },
-            "إعدادات الصوت" to { showVoiceSettings() }
-        ))
-        toolRow(listOf(
-            "ملاحظات" to { showNotes() },
-            "صحة" to { startActivity(Intent(this, HealthActivity::class.java)) },
-            "صور" to { showImages() },
-            "فيديو" to { pickVideo() }
-        ))
-
-        // كارت رد المساعد
         replyCard = TextView(this).apply {
             textSize = 17f; setTextColor(ink)
             background = rounded(Color.WHITE, 16)
@@ -193,8 +155,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         contentBox.addView(replyCard, LinearLayout.LayoutParams(-1, -2).apply {
             setMargins(dp(14), dp(6), dp(14), dp(4))
         })
-
-        // كارت التذكيرات الجاية
         remindersCard = TextView(this).apply {
             textSize = 16f; setTextColor(green)
             background = rounded(Color.rgb(232, 243, 238), 16)
@@ -204,8 +164,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         contentBox.addView(remindersCard, LinearLayout.LayoutParams(-1, -2).apply {
             setMargins(dp(14), dp(2), dp(14), dp(4))
         })
-
-        // المحادثة
         chatBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(4), dp(12), dp(4))
@@ -217,14 +175,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        // خانة كتابة + مايك + ابعت
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(6), dp(12), dp(4))
         }
         input = EditText(this).apply {
-            hint = "اكتب هنا… زي: فكرني بعد ١٠ دقايق اشرب ميه"
+            hint = t("اكتب هنا… زي: فكرني بعد ١٠ دقايق اشرب ميه", "Type here… e.g. remind me in 10 minutes")
             textSize = 17f
             background = rounded(Color.WHITE, 16)
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -232,29 +189,325 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         inputRow.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         inputRow.addView(Button(this).apply {
-            text = "اتكلم"; textSize = 16f; setTextColor(Color.WHITE)
+            text = t("اتكلم", "Talk"); textSize = 16f; setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(orange, 16)
             setOnClickListener { startListening() }
         }, LinearLayout.LayoutParams(-2, dp(54)).apply { marginStart = dp(8) })
         inputRow.addView(Button(this).apply {
-            text = "ابعت"; textSize = 16f; setTextColor(Color.WHITE)
+            text = t("ابعت", "Send"); textSize = 16f; setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             background = rounded(green, 16)
             setOnClickListener {
-                val t = input.text.toString().trim()
-                if (t.isNotEmpty()) { input.setText(""); handle(t) }
+                val txt = input.text.toString().trim()
+                if (txt.isNotEmpty()) { input.setText(""); handle(txt) }
             }
         }, LinearLayout.LayoutParams(-2, dp(54)).apply { marginStart = dp(8) })
         root.addView(inputRow)
 
         root.addView(TextView(this).apply {
-            text = "رفيق — الإصدار $versionName"
+            text = t("رفيق — الإصدار $versionName", "Rafiq — version $versionName")
             textSize = 13f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(8))
         })
+        frame.addView(root, FrameLayout.LayoutParams(-1, -1))
 
-        setContentView(root)
+        // ستارة + قائمة جانبية من اليمين (بداية RTL)
+        scrim = View(this).apply {
+            setBackgroundColor(Color.argb(120, 0, 0, 0))
+            visibility = View.GONE
+            setOnClickListener { closeDrawer() }
+        }
+        frame.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+        drawer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            visibility = View.GONE
+            elevation = dp(8).toFloat()
+        }
+        val drawerScroll = ScrollView(this).apply { addView(drawer) }
+        drawerScroll.visibility = View.GONE
+        drawerScroll.setBackgroundColor(Color.WHITE)
+        drawerScroll.elevation = dp(8).toFloat()
+        drawer.tag = drawerScroll
+        frame.addView(drawerScroll, FrameLayout.LayoutParams(dp(290), -1, Gravity.START))
+        setContentView(frame)
+    }
+
+    private fun drawerScrollView(): ScrollView = drawer.tag as ScrollView
+    private fun openDrawer() {
+        buildDrawer()
+        scrim.visibility = View.VISIBLE
+        drawer.visibility = View.VISIBLE
+        drawerScrollView().visibility = View.VISIBLE
+    }
+    private fun closeDrawer() {
+        scrim.visibility = View.GONE
+        drawer.visibility = View.GONE
+        drawerScrollView().visibility = View.GONE
+    }
+
+    private fun drawerItem(label: String, action: () -> Unit) {
+        drawer.addView(Button(this).apply {
+            text = label; textSize = 17f; setTextColor(ink)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            background = rounded(Color.rgb(234, 246, 255), 12)
+            setPadding(dp(16), 0, dp(16), 0)
+            setOnClickListener { closeDrawer(); action() }
+        }, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(12), dp(4), dp(12), dp(4)) })
+    }
+
+    private fun drawerHeader(text: String) {
+        drawer.addView(TextView(this).apply {
+            this.text = text; textSize = 15f; setTextColor(green)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(16), dp(16), dp(16), dp(4))
+        })
+    }
+
+    private fun buildDrawer() {
+        drawer.removeAllViews()
+        // رأس القائمة: الصورة والاسم والرقم
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(18), dp(16), dp(10))
+            setOnClickListener { closeDrawer(); showProfile() }
+        }
+        val photo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            val f = File(filesDir, "profile.jpg")
+            if (f.exists()) setImageBitmap(BitmapFactory.decodeFile(f.path))
+            else setImageResource(R.drawable.rafiq)
+        }
+        head.addView(photo, LinearLayout.LayoutParams(dp(58), dp(58)))
+        val headTexts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        headTexts.addView(TextView(this).apply {
+            text = prefs.getString("name", null) ?: t("رفيق", "Rafiq")
+            textSize = 19f; setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+        })
+        headTexts.addView(TextView(this).apply {
+            text = prefs.getString("phone", null) ?: t("الصفحة الشخصية", "Profile")
+            textSize = 14f; setTextColor(Color.GRAY)
+        })
+        head.addView(headTexts)
+        drawer.addView(head)
+
+        drawerItem(t("＋ محادثة جديدة", "＋ New chat")) { newChat() }
+        drawerHeader(t("محادثاتي", "My chats"))
+        val chats = loadChats()
+        if (chats.length() == 0) {
+            drawer.addView(TextView(this).apply {
+                text = t("لسه مفيش محادثات محفوظة", "No saved chats yet")
+                textSize = 14f; setTextColor(Color.GRAY); setPadding(dp(16), dp(2), dp(16), dp(6))
+            })
+        }
+        for (i in chats.length() - 1 downTo 0) {
+            val c = chats.getJSONObject(i)
+            val mark = if (c.optLong("id") == currentChatId) "● " else ""
+            drawerItem(mark + c.optString("title", t("محادثة", "Chat"))) { openChat(c.optLong("id")) }
+        }
+
+        drawerHeader(t("الأدوات", "Tools"))
+        drawerItem(t("اتكلم", "Talk")) { startListening() }
+        drawerItem(t("الصلاة", "Prayer times")) { handle("مواقيت الصلاة") }
+        drawerItem(t("الطقس", "Weather")) { handle("الطقس") }
+        drawerItem(t("الدولار", "Dollar rate")) { handle("سعر الدولار") }
+        drawerItem(t("حاسبة", "Calculator")) { showCalculator() }
+        drawerItem(t("ملاحظات", "Notes")) { showNotes() }
+        drawerItem(t("صحة", "Health")) { startActivity(Intent(this, HealthActivity::class.java)) }
+        drawerItem(t("صور", "Images")) { showImages() }
+        drawerItem(t("فيديو", "Video")) { pickVideo() }
+        drawerItem(t("التذكيرات", "Reminders")) { showReminders() }
+
+        drawerHeader(t("الحساب والإعدادات", "Account & settings"))
+        drawerItem(t("تسجيل الدخول برقم التليفون", "Log in with phone number")) { showLogin() }
+        drawerItem(t("الصفحة الشخصية", "Profile")) { showProfile() }
+        drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings() }
+        drawerItem(if (voiceOn) t("الصوت: شغال", "Sound: on") else t("الصوت: ساكت", "Sound: off")) {
+            voiceOn = !voiceOn
+            if (!voiceOn) tts?.stop()
+            say(if (voiceOn) "الصوت بقى شغال." else "الصوت بقى ساكت.", speak = false)
+        }
+        drawerItem(t("لغة التطبيق", "App language")) { showLanguage() }
+        drawer.addView(TextView(this).apply {
+            text = t("رفيق — الإصدار $versionName", "Rafiq — version $versionName")
+            textSize = 13f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(18))
+        })
+    }
+
+    // ---------- محادثات متعددة محفوظة ----------
+    private fun loadChats(): JSONArray = try {
+        JSONArray(prefs.getString("chats", "[]"))
+    } catch (e: Exception) { JSONArray() }
+
+    private fun saveChats(chats: JSONArray) {
+        prefs.edit().putString("chats", chats.toString()).apply()
+    }
+
+    private fun ensureChat(): JSONObject {
+        val chats = loadChats()
+        for (i in 0 until chats.length()) {
+            val c = chats.getJSONObject(i)
+            if (c.optLong("id") == currentChatId) return c
+        }
+        val c = JSONObject().put("id", System.currentTimeMillis())
+            .put("title", t("محادثة جديدة", "New chat")).put("msgs", JSONArray())
+        chats.put(c)
+        currentChatId = c.optLong("id")
+        prefs.edit().putLong("current_chat", currentChatId).apply()
+        saveChats(chats)
+        return c
+    }
+
+    private fun recordMessage(text: String, mine: Boolean) {
+        if (!recording) return
+        ensureChat()
+        val chats = loadChats()
+        for (i in 0 until chats.length()) {
+            val c = chats.getJSONObject(i)
+            if (c.optLong("id") == currentChatId) {
+                c.getJSONArray("msgs").put(JSONObject().put("t", text).put("mine", mine))
+                if (mine && c.optString("title") in listOf("محادثة جديدة", "New chat")) {
+                    c.put("title", Brain.chatTitle(text))
+                }
+                break
+            }
+        }
+        saveChats(chats)
+    }
+
+    private fun renderChat(c: JSONObject) {
+        recording = false
+        chatBox.removeAllViews()
+        val msgs = c.optJSONArray("msgs") ?: JSONArray()
+        var lastReply = ""
+        for (i in 0 until msgs.length()) {
+            val m = msgs.getJSONObject(i)
+            bubble(m.optString("t"), m.optBoolean("mine"))
+            if (!m.optBoolean("mine")) lastReply = m.optString("t")
+        }
+        if (lastReply.isNotEmpty()) replyCard.text = lastReply
+        recording = true
+    }
+
+    private fun loadCurrentChat() {
+        currentChatId = prefs.getLong("current_chat", 0)
+        val chats = loadChats()
+        for (i in 0 until chats.length()) {
+            val c = chats.getJSONObject(i)
+            if (c.optLong("id") == currentChatId) { renderChat(c); return }
+        }
+        currentChatId = 0
+        ensureChat()
+    }
+
+    private fun openChat(id: Long) {
+        val chats = loadChats()
+        for (i in 0 until chats.length()) {
+            val c = chats.getJSONObject(i)
+            if (c.optLong("id") == id) {
+                currentChatId = id
+                prefs.edit().putLong("current_chat", id).apply()
+                renderChat(c)
+                setMood(Mood.IDLE, t("أنا سامعك", "I'm listening"))
+                return
+            }
+        }
+    }
+
+    // ---------- تسجيل الدخول والصفحة الشخصية واللغة ----------
+    private fun showLogin() {
+        val phoneField = EditText(this).apply {
+            hint = t("رقم موبايلك (مثال: 01xxxxxxxxx)", "Your mobile number")
+            textSize = 18f
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setText(prefs.getString("phone", "") ?: "")
+        }
+        AlertDialog.Builder(this)
+            .setTitle(t("تسجيل الدخول برقم التليفون", "Log in with phone number"))
+            .setMessage(t(
+                "اكتب رقمك واحفظه هنا، وكود التحقق هيوصلك على تليجرام من بوت رفيق أول ما يجهز البوت المنفصل. لحد ما يجهز، بياناتك محفوظة على موبايلك ومش هنعمل تسجيل شكلي.",
+                "Save your number here; the verification code will arrive on Telegram from the Rafiq bot once it is ready. Until then your data stays on your phone — no fake login."))
+            .setView(phoneField)
+            .setPositiveButton(t("احفظ الرقم", "Save number")) { _, _ ->
+                val phone = phoneField.text.toString().trim()
+                if (phone.length >= 10) {
+                    prefs.edit().putString("phone", phone).apply()
+                    say("حفظت رقمك يا ${prefs.getString("name", "صاحبي")}، وأول ما بوت رفيق يجهز الكود هيوصلك على تليجرام.")
+                } else say("الرقم قصير، اكتبه كامل وجرّب تاني.", speak = false)
+            }
+            .setNeutralButton(t("الصفحة الشخصية", "Profile")) { _, _ -> showProfile() }
+            .setNegativeButton(t("إلغاء", "Cancel"), null)
+            .show()
+    }
+
+    private fun showProfile() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val photo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            val f = File(filesDir, "profile.jpg")
+            if (f.exists()) setImageBitmap(BitmapFactory.decodeFile(f.path))
+            else setImageResource(R.drawable.rafiq)
+            setOnClickListener { pickProfilePhoto() }
+        }
+        box.addView(photo, LinearLayout.LayoutParams(dp(110), dp(110)))
+        box.addView(Button(this).apply {
+            text = t("غيّر الصورة", "Change photo"); textSize = 15f
+            setTextColor(Color.WHITE); background = rounded(green, 12)
+            setOnClickListener { pickProfilePhoto() }
+        }, LinearLayout.LayoutParams(-1, dp(46)).apply { setMargins(0, dp(8), 0, dp(8)) })
+        val nameField = EditText(this).apply {
+            hint = t("اسمك", "Your name"); textSize = 18f
+            setText(prefs.getString("name", "") ?: "")
+        }
+        box.addView(nameField)
+        val phoneField = EditText(this).apply {
+            hint = t("رقم الموبايل", "Mobile number"); textSize = 18f
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setText(prefs.getString("phone", "") ?: "")
+        }
+        box.addView(phoneField)
+        AlertDialog.Builder(this)
+            .setTitle(t("الصفحة الشخصية", "Profile"))
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(t("احفظ", "Save")) { _, _ ->
+                val nm = nameField.text.toString().trim()
+                val ph = phoneField.text.toString().trim()
+                prefs.edit().apply {
+                    if (nm.isNotEmpty()) putString("name", nm)
+                    if (ph.isNotEmpty()) putString("phone", ph)
+                }.apply()
+                refreshGreeting()
+                say("حفظت صفحتك الشخصية${if (nm.isNotEmpty()) " يا $nm" else ""}.")
+            }
+            .setNegativeButton(t("إلغاء", "Cancel"), null)
+            .show()
+    }
+
+    private fun pickProfilePhoto() {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+        try { startActivityForResult(intent, 43) } catch (e: Exception) { say("مش قادر أفتح الصور دلوقتي.") }
+    }
+
+    private fun showLanguage() {
+        val options = arrayOf("العربية (مصري)", "English")
+        AlertDialog.Builder(this)
+            .setTitle(t("لغة التطبيق", "App language"))
+            .setItems(options) { _, which ->
+                prefs.edit().putString("app_lang", if (which == 1) "en" else "ar").apply()
+                recreate()
+            }
+            .show()
     }
 
     private fun refreshGreeting() {
@@ -281,13 +534,83 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun notificationsAllowed(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return true
+        return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun batteryExempt(): Boolean {
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
     private fun showReminders() {
         refreshRemindersCard()
+        val exact = Reminders.exactAlarmAllowed(this)
+        val notif = notificationsAllowed()
+        val battery = batteryExempt()
+        val nextAt = Reminders.nextAlarmAt(this)
+        val fmt = SimpleDateFormat("h:mm a", Locale("ar", "EG"))
+        val status = buildString {
+            append(remindersCard.text)
+            append("\n\nحالة المنبهات:\n")
+            append(if (exact) "✓ المنبه الدقيق مسموح\n" else "✗ المنبه الدقيق مش مسموح — لازم تسمح بيه\n")
+            append(if (notif) "✓ الإشعارات مسموحة\n" else "✗ الإشعارات مقفولة — لازم تسمح بيها\n")
+            append(if (battery) "✓ البرنامج مستثنى من توفير البطارية\n" else "✗ توفير البطارية ممكن يقتل المنبه — استثني رفيق\n")
+            append(if (nextAt != null) "✓ المنبه الجاي مضبوط عند النظام: ${fmt.format(nextAt)}" else "مفيش منبه مضبوط عند النظام دلوقتي")
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        box.addView(TextView(this).apply { text = status; textSize = 16f; setTextColor(ink); setLineSpacing(0f, 1.35f) })
+        fun actionBtn(label: String, action: () -> Unit) {
+            box.addView(Button(this).apply {
+                text = label; textSize = 16f; setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD; background = rounded(green, 12)
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(-1, dp(50)).apply { setMargins(0, dp(8), 0, 0) })
+        }
+        actionBtn("جرّب تذكير بعد دقيقة") {
+            val at = System.currentTimeMillis() + 60_000
+            Reminders.schedule(this, at, "ده تذكير تجريبي من رفيق، المنبه شغال")
+            refreshRemindersCard()
+            val ok = Reminders.nextAlarmAt(this)
+            say("ضبطت تذكير تجريبي بعد دقيقة، الساعة ${fmt.format(at)}." +
+                if (ok != null) " واتأكدت إن المنبه مضبوط عند النظام. اقفل البرنامج واستنى الرنة." 
+                else " بس النظام مش مأكد المنبه، راجع الأذونات اللي فوق.")
+            ensureReminderPermissions()
+        }
+        if (!exact) actionBtn("اسمح بالمنبه الدقيق") {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    Uri.parse("package:$packageName")))
+            } catch (e: Exception) { }
+        }
+        if (!notif) actionBtn("اسمح بالإشعارات") {
+            if (Build.VERSION.SDK_INT >= 33)
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
+        if (!battery) actionBtn("استثني رفيق من توفير البطارية") {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")))
+            } catch (e: Exception) {
+                try { startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                catch (e2: Exception) { }
+            }
+        }
         AlertDialog.Builder(this)
-            .setTitle("التذكيرات الجاية")
-            .setMessage(remindersCard.text)
+            .setTitle("التذكيرات")
+            .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("تمام", null)
             .show()
+    }
+
+    private fun ensureReminderPermissions() {
+        if (!notificationsAllowed() && Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
     }
 
     private fun bubble(text: String, mine: Boolean) {
@@ -302,6 +625,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         chatBox.addView(tv)
+        recordMessage(text, mine)
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -380,10 +704,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } else {
             box.addView(label("اختار الصوت:"))
             val saved = prefs.getString("voice_name", null)
-            voices.forEachIndexed { i, v ->
-                val egMark = if (v.locale.country == "EG") " (مصري)" else ""
+            val perDialect = mutableMapOf<String, Int>()
+            voices.forEach { v ->
+                val dialect = Brain.voiceDialectLabel(v.locale.country)
+                val num = (perDialect[dialect] ?: 0) + 1
+                perDialect[dialect] = num
                 box.addView(Button(this).apply {
-                    text = "صوت ${i + 1}$egMark" + if (v.name == saved) " ✓" else ""
+                    text = "صوت $dialect — $num" + if (v.name == saved) " ✓" else ""
                     textSize = 15f; setTextColor(Color.WHITE)
                     background = rounded(green, 12)
                     setOnClickListener {
@@ -402,6 +729,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             typeface = Typeface.DEFAULT_BOLD; background = rounded(orange, 12)
             setOnClickListener { preview() }
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(10), 0, 0) })
+        box.addView(Button(this).apply {
+            text = "إعادة تعيين الصوت والسرعة"; textSize = 16f; setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD; background = rounded(Color.rgb(120, 120, 120), 12)
+            setOnClickListener {
+                prefs.edit().remove("voice_name")
+                    .putInt("voice_pitch", 100).putInt("voice_rate", 95).apply()
+                pitchBar.progress = 50
+                rateBar.progress = 45
+                applyVoiceSettings()
+                voiceOn = true
+                tts?.speak("رجّعت الصوت والسرعة للأصلي بالمصري.", TextToSpeech.QUEUE_FLUSH, null, "reset")
+            }
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(10), 0, 0) })
         AlertDialog.Builder(this)
             .setTitle("إعدادات الصوت")
             .setView(ScrollView(this).apply { addView(box) })
@@ -411,6 +751,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     /** محادثة جديدة: يفضي الشات ويبدأ من الأول، التذكيرات والاسم محفوظين. */
     private fun newChat() {
+        currentChatId = 0
+        ensureChat()
         chatBox.removeAllViews()
         input.setText("")
         refreshRemindersCard()
@@ -558,10 +900,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         Reminders.schedule(this, trigger, spec.text)
         refreshRemindersCard()
+        ensureReminderPermissions()
+        val armedAt = Reminders.nextAlarmAt(this)
         val fmt = SimpleDateFormat("h:mm a", Locale("ar", "EG"))
         val today = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }
         val dayWord = if (trigger < today.timeInMillis + 86_400_000L) "النهاردة" else "بكرة"
-        say("تمام، هرن عليك $dayWord الساعة ${fmt.format(trigger)} وأفكّرك بـ: ${spec.text}. خلي صوت الموبايل شغال.")
+        say("تمام، هرن عليك $dayWord الساعة ${fmt.format(trigger)} وأفكّرك بـ: ${spec.text}." +
+            if (armedAt != null) " واتأكدت إن المنبه مضبوط عند النظام." else " خلي صوت الموبايل شغال، ولو مرنش راجع أذونات التذكيرات من القائمة.")
         if (Build.VERSION.SDK_INT >= 31) {
             val am = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
             if (!am.canScheduleExactAlarms()) {
@@ -899,6 +1244,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             AlertDialog.Builder(this).setTitle("الصورة").setView(iv)
                 .setPositiveButton("تمام", null).show()
             say("دي صورتك، معروضة جوه البرنامج.", mood = Mood.HAPPY)
+        } else if (requestCode == 43) {
+            try {
+                contentResolver.openInputStream(uri)?.use { inputStream ->
+                    File(filesDir, "profile.jpg").outputStream().use { out -> inputStream.copyTo(out) }
+                }
+                say("غيّرت صورتك في الصفحة الشخصية.", mood = Mood.HAPPY)
+                showProfile()
+            } catch (e: Exception) { say("مش قادر أحفظ الصورة، جرّب صورة تانية.", speak = false) }
         } else if (requestCode == 42) {
             val vv = VideoView(this)
             vv.setVideoURI(uri)

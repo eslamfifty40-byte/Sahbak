@@ -204,6 +204,37 @@ object Brain {
         return "$t, detailed, high quality, no text, no watermark"
     }
 
+    /** اسم اللهجة من كود الدولة، عشان كل صوت يبقى باسمه ولهجته. */
+    fun voiceDialectLabel(country: String): String = when (country.uppercase()) {
+        "EG" -> "مصري شعبي ١٠٠٪"
+        "SA" -> "سعودي خليجي"
+        "AE" -> "إماراتي خليجي"
+        "KW" -> "كويتي خليجي"
+        "QA" -> "قطري خليجي"
+        "BH" -> "بحريني خليجي"
+        "OM" -> "عُماني خليجي"
+        "JO" -> "أردني"
+        "LB" -> "لبناني"
+        "SY" -> "سوري"
+        "IQ" -> "عراقي"
+        "MA" -> "مغربي"
+        "DZ" -> "جزائري"
+        "TN" -> "تونسي"
+        "LY" -> "ليبي"
+        "SD" -> "سوداني"
+        "YE" -> "يمني"
+        "PS" -> "فلسطيني"
+        "" -> "عربي فصحى"
+        else -> "عربي ($country)"
+    }
+
+    /** عنوان محادثة من أول رسالة للمستخدم. */
+    fun chatTitle(firstUserMessage: String?): String {
+        val t = firstUserMessage?.trim().orEmpty()
+        if (t.isEmpty()) return "محادثة جديدة"
+        return if (t.length <= 32) t else t.take(32) + "…"
+    }
+
     val jokes = listOf(
         "مرة واحد اشترى ساعة ضد الميه، حطها في الحوض وفضل مستنيها تعوم.",
         "مرة نملة اتجوزت فيل، وبعد سنة جابوا نملة شايلة الفيل وبتقول ده ابني بس واخد من ابوه.",
