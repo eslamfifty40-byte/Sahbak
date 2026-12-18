@@ -266,6 +266,11 @@ object Brain {
         return if (t.length <= 32) t else t.take(32) + "…"
     }
 
+    fun isEndCall(raw: String): Boolean {
+        val n = normalize(raw)
+        return n.contains("اقفل المكالمه") || n.contains("اقفل المكالمة") || n.contains("انهي المكالمه") || n == "سلام"
+    }
+
     /** عناصر الشاشة الرئيسية ما تتحدّثش قبل بنائها (شاشة الدخول الأول). */
     fun shouldRefreshUi(uiReady: Boolean): Boolean = uiReady
 

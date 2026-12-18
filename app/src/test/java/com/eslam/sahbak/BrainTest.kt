@@ -168,4 +168,10 @@ class BrainTest {
         assertFalse(Brain.shouldRefreshUi(false))
         assertTrue(Brain.shouldRefreshUi(true))
     }
+
+    @Test fun endCallPhrases() {
+        assertTrue(Brain.isEndCall("اقفل المكالمة"))
+        assertTrue(Brain.isEndCall("سلام"))
+        assertFalse(Brain.isEndCall("مواقيت الصلاة"))
+    }
 }

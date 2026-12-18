@@ -73,8 +73,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.8"
+    private val versionName = "1.0.9"
     private var uiReady = false
+    private var callMode = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -465,6 +466,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         drawerHeader(t("الأدوات", "Tools"))
         drawerItem(t("اتكلم", "Talk")) { startListening() }
+        drawerItem(if (callMode) t("📞 اقفل المكالمة الصوتية", "📞 End voice call") else t("📞 مكالمة صوتية مع رفيق", "📞 Voice call with Rafiq")) { toggleCallMode() }
         drawerItem(t("الصلاة", "Prayer times")) { handle("مواقيت الصلاة") }
         drawerItem(t("الطقس", "Weather")) { handle("الطقس") }
         drawerItem(t("الدولار", "Dollar rate")) { handle("سعر الدولار") }
@@ -944,7 +946,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
             applyVoiceSettings()
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
-                override fun onDone(id: String?) { EchoGuard.markSpeechDone() }
+                override fun onDone(id: String?) { EchoGuard.markSpeechDone(); if (callMode) handler.postDelayed({ if (callMode) startListening() }, 700) }
                 @Deprecated("deprecated") override fun onError(id: String?) { EchoGuard.markSpeechDone() }
             })
             ttsReady = true
@@ -1155,6 +1157,20 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
         if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), 7)
     }
 
+    /** مكالمة صوتية مستمرة: يسمع ويرد صوت بالمصري رايح جاي لحد ما يقفل. */
+    private fun toggleCallMode() {
+        callMode = !callMode
+        if (callMode) {
+            voiceOn = true; prefs.edit().putBoolean("voice_on", true).apply()
+            say("أهلًا بيك يا ${prefs.getString("name", "صاحبي")}، أنا معاك في المكالمة. اتكلم وأنا هرد عليك على طول، وقول اقفل المكالمة لما تخلص.")
+            handler.postDelayed({ if (callMode) startListening() }, 3500)
+        } else {
+            recognizer?.stopListening(); recognizer?.destroy(); recognizer = null
+            say("قفلنا المكالمة، أنا موجود وقت ما تحتاجني.", speak = false)
+            setMood(Mood.IDLE, "أنا سامعك")
+        }
+    }
+
     private fun startListening() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7)
@@ -1176,7 +1192,8 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
             override fun onEndOfSpeech() = setMood(Mood.THINKING, "بيفكر…")
             override fun onError(error: Int) {
                 setMood(Mood.IDLE, "أنا سامعك")
-                say("مسمعتكش كويس، جرّب تاني وقرّب الموبايل منك.", speak = false)
+                if (callMode) handler.postDelayed({ if (callMode) startListening() }, 900)
+                else say("مسمعتكش كويس، جرّب تاني وقرّب الموبايل منك.", speak = false)
             }
             override fun onResults(results: Bundle?) {
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -1208,6 +1225,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
     // ---------- فهم الطلب والرد ----------
     private fun handle(rawIn: String) {
         val raw = rawIn.replace("يا رفيق", "").replace("ياسطى رفيق", "").trim()
+        if (callMode && Brain.isEndCall(raw)) { toggleCallMode(); return }
             .ifEmpty { rawIn }
         bubble(rawIn, mine = true)
         setMood(Mood.THINKING, "بيفكر…")
