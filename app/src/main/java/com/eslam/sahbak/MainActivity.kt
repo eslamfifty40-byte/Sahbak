@@ -72,7 +72,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.4"
+    private val versionName = "1.0.5"
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -745,6 +745,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setMood(mood, "بيتكلم معاك")
         if (speak && voiceOn && ttsReady) {
             setMood(Mood.SPEAKING, "بيتكلم معاك")
+            EchoGuard.markSpeaking(text)
             tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reply")
             handler.postDelayed({ setMood(Mood.IDLE, "أنا سامعك") }, (text.length * 90L).coerceIn(1500, 9000))
         } else {
@@ -758,6 +759,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val eg = Locale("ar", "EG")
             tts?.language = if ((tts?.isLanguageAvailable(eg) ?: -1) >= 0) eg else Locale("ar")
             applyVoiceSettings()
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { EchoGuard.markSpeechDone() }
+                @Deprecated("deprecated") override fun onError(id: String?) { EchoGuard.markSpeechDone() }
+            })
             ttsReady = true
         }
     }
@@ -802,7 +808,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .putInt("voice_rate", rateBar.progress + 50).apply()
             applyVoiceSettings()
             voiceOn = true
-            tts?.speak("أهلًا بيك، أنا رفيق، وده صوتي بالمصري.", TextToSpeech.QUEUE_FLUSH, null, "preview")
+            EchoGuard.markSpeaking("أهلًا بيك، أنا رفيق، وده صوتي بالمصري."); tts?.speak("أهلًا بيك، أنا رفيق، وده صوتي بالمصري.", TextToSpeech.QUEUE_FLUSH, null, "preview")
         }
         if (voices.isEmpty()) {
             box.addView(label("مفيش أصوات عربي إضافية على الموبايل ده، هنستخدم الصوت المصري الافتراضي."))
@@ -844,7 +850,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 rateBar.progress = 45
                 applyVoiceSettings()
                 voiceOn = true
-                tts?.speak("رجّعت الصوت والسرعة للأصلي بالمصري.", TextToSpeech.QUEUE_FLUSH, null, "reset")
+                EchoGuard.markSpeaking("رجّعت الصوت والسرعة للأصلي بالمصري."); tts?.speak("رجّعت الصوت والسرعة للأصلي بالمصري.", TextToSpeech.QUEUE_FLUSH, null, "reset")
             }
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(10), 0, 0) })
         AlertDialog.Builder(this)
@@ -906,6 +912,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (heard.isNullOrBlank()) {
                     setMood(Mood.IDLE, "أنا سامعك")
                     say("مسمعتش حاجة، جرّب تاني.", speak = false)
+                } else if (EchoGuard.isEcho(heard)) {
+                    setMood(Mood.IDLE, "أنا سامعك")
                 } else handle(heard)
             }
             override fun onPartialResults(partialResults: Bundle?) {

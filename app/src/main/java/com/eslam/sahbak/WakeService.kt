@@ -72,6 +72,8 @@ class WakeService : Service() {
 
     private fun listen() {
         if (stopped) return
+        // إيقاف السمع أثناء نطق البرنامج وبعده بمهلة، عشان ما يسمعش صوته
+        if (EchoGuard.isMuted()) { restartLater(EchoGuard.muteRemainingMs() + 300); return }
         handler.post {
             try {
                 recognizer?.destroy()
@@ -86,9 +88,10 @@ class WakeService : Service() {
                     override fun onResults(results: Bundle?) {
                         val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull().orEmpty()
-                        val n = Brain.normalize(heard)
-                        if (n.contains("رفيق")) {
-                            val command = heard.replace("يا رفيق", "").replace("رفيق", "").trim()
+                        // تجاهل صدى صوت البرنامج نفسه، ولا تنفيذ إلا بعد «يا رفيق» واضحة
+                        val command = if (EchoGuard.shouldIgnore(heard)) null
+                            else EchoGuard.extractWakeCommand(heard)
+                        if (command != null) {
                             val open = Intent(this@WakeService, MainActivity::class.java).apply {
                                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                                 if (command.length >= 3) putExtra("voice_command", command)

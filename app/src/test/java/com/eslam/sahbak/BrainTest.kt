@@ -134,4 +134,25 @@ class BrainTest {
         }
         assertTrue(HealthData.DISCLAIMER.contains("123"))
     }
+
+    @Test fun echoOfOwnVoiceIgnored() {
+        val spoken = "شغلت النداء هتلاقي اشعار ظاهر ان رفيق بيسمع وقول يا رفيق وبعدها طلبك دي مش بصمه صوت امنيه"
+        assertTrue(EchoGuard.isEcho("وقول وبعدها طلب دي مش بصمه صوت امنيه", spoken))
+        assertFalse(EchoGuard.isEcho("افتح يوتيوب", spoken))
+    }
+
+    @Test fun wakePhraseRequired() {
+        assertEquals("افتح يوتيوب", EchoGuard.extractWakeCommand("يا رفيق افتح يوتيوب"))
+        assertEquals("", EchoGuard.extractWakeCommand("يا رفيق"))
+        assertNull(EchoGuard.extractWakeCommand("افتح يوتيوب"))
+        assertNull(EchoGuard.extractWakeCommand("رفيق بيسمع وقول يا رفيق وبعدها طلبك"))
+    }
+
+    @Test fun mutedWhileSpeakingAndAfter() {
+        EchoGuard.markSpeaking("رد طويل من البرنامج", 1000L)
+        assertTrue(EchoGuard.isMuted(1500L))
+        EchoGuard.markSpeechDone(2000L)
+        assertTrue(EchoGuard.isMuted(3000L))
+        assertFalse(EchoGuard.isMuted(4000L))
+    }
 }
