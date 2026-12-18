@@ -283,10 +283,10 @@ object Brain {
     /** عناصر الشاشة الرئيسية ما تتحدّثش قبل بنائها (شاشة الدخول الأول). */
     fun shouldRefreshUi(uiReady: Boolean): Boolean = uiReady
 
-    /** ترحيب الهيدر بسطر واحد: الاسم الأول بس عشان الكلام ما يتكسرش. */
+    /** ترحيب كارت الترحيب بسطر واحد بالاسم كامل (الخط بيصغر تلقائيًا). */
     fun greetingText(salutation: String, name: String?): String {
-        val first = name?.trim()?.split(Regex("\\s+"))?.firstOrNull { it.isNotBlank() }
-        return if (first != null) "$salutation يا $first" else "$salutation، أنا رفيق"
+        val full = name?.trim()?.replace(Regex("\\s+"), " ")
+        return if (!full.isNullOrBlank()) "$salutation يا $full" else "$salutation، أنا رفيق"
     }
 
     val jokes = listOf(

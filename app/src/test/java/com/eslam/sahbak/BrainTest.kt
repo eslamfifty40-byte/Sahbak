@@ -202,8 +202,8 @@ class BrainTest {
         assertTrue(Brain.chatReply("انا تعبان اوي", "إسلام", null).contains("سلام"))
     }
 
-    @Test fun greetingSingleLineFirstName() {
-        assertEquals("صباح الخير يا اسلام", Brain.greetingText("صباح الخير", "اسلام احمد"))
+    @Test fun greetingSingleLineFullName() {
+        assertEquals("صباح الخير يا اسلام احمد", Brain.greetingText("صباح الخير", "اسلام احمد"))
         assertEquals("مساء الخير، أنا رفيق", Brain.greetingText("مساء الخير", null))
         assertEquals("صباح الخير، أنا رفيق", Brain.greetingText("صباح الخير", "  "))
     }

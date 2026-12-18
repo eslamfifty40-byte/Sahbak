@@ -77,7 +77,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.16"
+    private val versionName = "1.0.17"
     private val OTP_URL = "https://wqfoeyxwofkabcpdvzzb.supabase.co/functions/v1/raseel-otp"
     private var uiReady = false
     private var callMode = false
@@ -227,60 +227,83 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
-        // هيدر سطر واحد مرتب: روبوت صغير يمين، ترحيب بسطر واحد وحالة تحته،
-        // واتصال وقاهرة و☰ شمال على الحرف — بمقاسات مضغوطة عشان الترحيب ما يتكسرش
+        // تصميم مرجعي بهوية رفيق: هيدر أزرق غامق (روبوت + رفيق مساعدك الذكي دائمًا + ترس)
+        // و☰ على الحرف شمال، وكارت ترحيب تحته فيه الطقس — بدون فقدان أي وظيفة
+        val navy = Color.rgb(6, 52, 110)
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(2))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(4, 42, 92), Color.rgb(10, 92, 168)))
         }
-        character = CharacterView(this)
-        topBar.addView(character, LinearLayout.LayoutParams(dp(52), dp(52)))
+        character = CharacterView(this).apply { background = rounded(Color.WHITE, 14) }
+        topBar.addView(character, LinearLayout.LayoutParams(dp(54), dp(54)))
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), 0, dp(6), 0)
+            setPadding(dp(8), 0, dp(8), 0)
         }
-        greeting = TextView(this).apply {
-            setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+        titleCol.addView(TextView(this).apply {
+            text = t("رفيق", "Rafiq")
+            textSize = 21f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+        }, LinearLayout.LayoutParams(-1, -2))
+        titleCol.addView(TextView(this).apply {
+            text = t("مساعدك الذكي دائمًا", "Your smart assistant, always")
+            textSize = 13f; setTextColor(Color.rgb(190, 220, 248))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setAutoSizeTextTypeUniformWithConfiguration(12, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-        }
-        titleCol.addView(greeting, LinearLayout.LayoutParams(-1, -2))
+        }, LinearLayout.LayoutParams(-1, -2))
         statusLine = TextView(this).apply {
             text = t("أنا سامعك", "I'm listening")
-            textSize = 13f; setTextColor(green)
+            textSize = 12f; setTextColor(Color.rgb(140, 220, 190))
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         titleCol.addView(statusLine, LinearLayout.LayoutParams(-1, -2))
         topBar.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
-        topBar.addView(Button(this).apply {
-            text = "📹"; textSize = 17f; setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            background = rounded(green, 14)
-            contentDescription = t("مكالمة فيديو مع رفيق", "Video call with Rafiq")
-            setOnClickListener { showVideoCall() }
-        }, LinearLayout.LayoutParams(dp(42), dp(44)).apply { marginStart = dp(3); marginEnd = dp(3) })
-        tempChip = TextView(this).apply {
-            text = t("القاهرة …", "Cairo …")
-            textSize = 13f; setTextColor(green); typeface = Typeface.DEFAULT_BOLD
-            background = rounded(Color.WHITE, 18)
-            setPadding(dp(9), dp(7), dp(9), dp(7))
-            maxLines = 1
+        fun headerBtn(label: String, desc: String, action: () -> Unit) {
+            topBar.addView(Button(this).apply {
+                text = label; textSize = 17f; setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                background = rounded(Color.argb(70, 255, 255, 255), 14)
+                contentDescription = desc
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(dp(42), dp(44)).apply { marginStart = dp(3); marginEnd = dp(3) })
         }
-        topBar.addView(tempChip)
-        // الثلاث شرط على الحرف شمال بعد القاهرة
-        topBar.addView(Button(this).apply {
-            text = "☰"; textSize = 21f; setTextColor(green)
-            typeface = Typeface.DEFAULT_BOLD
-            background = rounded(Color.WHITE, 14)
-            contentDescription = t("القائمة", "Menu")
-            setOnClickListener { openDrawer() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(4) })
+        headerBtn("📹", t("مكالمة فيديو مع رفيق", "Video call with Rafiq")) { showVideoCall() }
+        headerBtn("⚙", t("إعدادات الصوت", "Voice settings")) { showVoiceSettings() }
+        // الثلاث شرط على الحرف شمال
+        headerBtn("☰", t("القائمة", "Menu")) { openDrawer() }
         root.addView(topBar)
 
+        // كارت الترحيب: صباح الخير يا <الاسم> + طقس القاهرة
+        val welcomeCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(Color.WHITE, 20)
+            elevation = dp(2).toFloat()
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        greeting = TextView(this).apply {
+            setTextColor(navy); typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setAutoSizeTextTypeUniformWithConfiguration(13, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+        welcomeCard.addView(greeting, LinearLayout.LayoutParams(0, -2, 1f))
+        tempChip = TextView(this).apply {
+            text = t("القاهرة …", "Cairo …")
+            textSize = 14f; setTextColor(green); typeface = Typeface.DEFAULT_BOLD
+            background = rounded(Color.rgb(234, 246, 255), 18)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            maxLines = 1
+        }
+        welcomeCard.addView(tempChip, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        root.addView(welcomeCard, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(14), dp(12), dp(14), dp(6))
+        })
 
         replyCard = TextView(this).apply {
             textSize = 17f; setTextColor(ink)
@@ -317,8 +340,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         input = EditText(this).apply {
             hint = t("اكتب هنا… زي: فكرني بعد ١٠ دقايق اشرب ميه", "Type here… e.g. remind me in 10 minutes")
             textSize = 18f
-            background = rounded(Color.WHITE, 16)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = rounded(Color.WHITE, 26)
+            setPadding(dp(18), dp(14), dp(18), dp(14))
             minLines = 2
             maxLines = 5
             gravity = Gravity.TOP or Gravity.START
@@ -331,14 +354,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             text = "🎤"; textSize = 19f; setTextColor(Color.WHITE)
             contentDescription = t("اتكلم", "Talk")
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(orange, 16)
+            background = rounded(orange, 26)
             setOnClickListener { startListening() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
         inputRow.addView(Button(this).apply {
             text = "➤"; textSize = 19f; setTextColor(Color.WHITE)
             contentDescription = t("ابعت", "Send")
             typeface = Typeface.DEFAULT_BOLD
-            background = rounded(green, 16)
+            background = rounded(green, 26)
             setOnClickListener {
                 val txt = input.text.toString().trim()
                 if (txt.isNotEmpty()) { input.setText(""); handle(txt) }
@@ -348,9 +371,43 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         root.addView(TextView(this).apply {
             text = t("رفيق — الإصدار $versionName", "Rafiq — version $versionName")
-            textSize = 13f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(8))
+            textSize = 12f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(4))
         })
+        // شريط سفلي: الرئيسية / السجل / الأمان / المزيد
+        val bottomNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(Color.WHITE)
+            elevation = dp(6).toFloat()
+            setPadding(dp(6), dp(6), dp(6), dp(8))
+        }
+        fun navItem(icon: String, label: String, active: Boolean, action: () -> Unit) {
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(4), 0, dp(2))
+                if (active) background = rounded(Color.rgb(234, 246, 255), 16)
+                contentDescription = label
+                setOnClickListener { action() }
+            }
+            col.addView(TextView(this).apply {
+                text = icon; textSize = 20f; gravity = Gravity.CENTER
+            })
+            col.addView(TextView(this).apply {
+                text = label; textSize = 13f; gravity = Gravity.CENTER
+                setTextColor(if (active) green else Color.GRAY)
+                if (active) typeface = Typeface.DEFAULT_BOLD
+            })
+            bottomNav.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        navItem("🏠", t("الرئيسية", "Home"), true) {
+            closeDrawer(); chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+        }
+        navItem("🕘", t("السجل", "History"), false) { openDrawer() }
+        navItem("🛡", t("الأمان", "Security"), false) { showProfile() }
+        navItem("⋯", t("المزيد", "More"), false) { openDrawer() }
+        root.addView(bottomNav)
         frame.addView(root, FrameLayout.LayoutParams(-1, -1))
         // الشاشة تتقلص مع الكيبورد: خانة الكتابة والشات يفضلوا ظاهرين فوقه
         if (Build.VERSION.SDK_INT >= 30) {
@@ -735,7 +792,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
         val openBotBtn = Button(this).apply {
             text = t("افتح بوت رسيل على تليجرام وابعت «ابدأ»", "Open the Raseel bot on Telegram and send Start")
             textSize = 17f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-            background = rounded(orange, 16)
+            background = rounded(orange, 26)
             visibility = View.GONE
             setOnClickListener {
                 val url = startUrl ?: "https://t.me/MqaswBot"
@@ -1128,14 +1185,35 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
         val tv = TextView(this).apply {
             this.text = text; textSize = 17f
             setTextColor(if (mine) Color.WHITE else ink)
-            background = rounded(if (mine) green else Color.WHITE, 16)
+            background = rounded(if (mine) green else Color.WHITE, 18)
             setPadding(dp(14), dp(9), dp(14), dp(9))
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-                gravity = if (mine) Gravity.START else Gravity.END
+        }
+        if (mine) {
+            tv.layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                gravity = Gravity.START
                 setMargins(dp(4), dp(3), dp(4), dp(3))
             }
+            chatBox.addView(tv)
+        } else {
+            // فقاعة رفيق بأيقونة روبوت صغيرة جنبها
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                gravity = Gravity.BOTTOM
+            }
+            row.addView(ImageView(this).apply {
+                setImageResource(R.drawable.rafiq)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = rounded(Color.WHITE, 16)
+                contentDescription = t("رفيق", "Rafiq")
+            }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { setMargins(dp(2), dp(3), dp(2), dp(3)) })
+            tv.layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                setMargins(dp(4), dp(3), dp(4), dp(3))
+            }
+            row.addView(tv)
+            row.layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END }
+            chatBox.addView(row)
         }
-        chatBox.addView(tv)
         recordMessage(text, mine)
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
