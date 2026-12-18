@@ -68,11 +68,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var voiceOn = true
+    private var pendingSpeech: String? = null
     private var updateShown = false
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.5"
+    private val versionName = "1.0.6"
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -81,8 +82,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        buildUi()
+        voiceOn = prefs.getBoolean("voice_on", true)
         tts = TextToSpeech(this, this)
+        if (!prefs.getBoolean("logged_in", false)) { showLoginGate(); checkUpdate(); return }
+        startMain()
+    }
+
+    private fun startMain() {
+        buildUi()
         requestPermissionsIfNeeded()
         refreshGreeting()
         refreshRemindersCard()
@@ -101,7 +108,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleWakeIntent(intent)
+        if (prefs.getBoolean("logged_in", false)) handleWakeIntent(intent)
     }
 
     private fun handleWakeIntent(intent: Intent?) {
@@ -214,6 +221,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(2))
         }
+        character = CharacterView(this)
+        topBar.addView(character, LinearLayout.LayoutParams(dp(64), dp(64)))
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        greeting = TextView(this).apply {
+            textSize = 19f; setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+        }
+        titleCol.addView(greeting)
+        statusLine = TextView(this).apply {
+            text = t("أنا سامعك", "I'm listening")
+            textSize = 14f; setTextColor(green)
+        }
+        titleCol.addView(statusLine)
+        topBar.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
         topBar.addView(Button(this).apply {
             text = "☰"; textSize = 24f; setTextColor(green)
             typeface = Typeface.DEFAULT_BOLD
@@ -221,7 +245,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             contentDescription = t("القائمة", "Menu")
             setOnClickListener { openDrawer() }
         }, LinearLayout.LayoutParams(dp(54), dp(48)))
-        topBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         tempChip = TextView(this).apply {
             text = t("القاهرة …", "Cairo …")
             textSize = 15f; setTextColor(green); typeface = Typeface.DEFAULT_BOLD
@@ -231,20 +254,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         topBar.addView(tempChip)
         root.addView(topBar)
 
-        greeting = TextView(this).apply {
-            textSize = 22f; setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(16), dp(4), dp(16), 0)
-        }
-        root.addView(greeting)
-        statusLine = TextView(this).apply {
-            text = t("أنا سامعك", "I'm listening")
-            textSize = 15f; setTextColor(green); gravity = Gravity.CENTER
-        }
-        root.addView(statusLine)
-
-        character = CharacterView(this)
-        root.addView(character, LinearLayout.LayoutParams(-1, dp(170)))
 
         replyCard = TextView(this).apply {
             textSize = 17f; setTextColor(ink)
@@ -253,9 +262,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setLineSpacing(0f, 1.3f)
         }
         val contentBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        contentBox.addView(replyCard, LinearLayout.LayoutParams(-1, -2).apply {
-            setMargins(dp(14), dp(6), dp(14), dp(4))
-        })
         remindersCard = TextView(this).apply {
             textSize = 16f; setTextColor(green)
             background = rounded(Color.rgb(232, 243, 238), 16)
@@ -410,7 +416,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         for (i in chats.length() - 1 downTo 0) {
             val c = chats.getJSONObject(i)
             val mark = if (c.optLong("id") == currentChatId) "● " else ""
-            drawerItem(mark + c.optString("title", t("محادثة", "Chat"))) { openChat(c.optLong("id")) }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(Button(this).apply {
+                text = mark + c.optString("title", t("محادثة", "Chat"))
+                textSize = 16f; setTextColor(ink)
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                background = rounded(Color.rgb(234, 246, 255), 12)
+                setPadding(dp(14), 0, dp(10), 0)
+                maxLines = 1
+                setOnClickListener { closeDrawer(); openChat(c.optLong("id")) }
+            }, LinearLayout.LayoutParams(0, dp(50), 1f))
+            row.addView(Button(this).apply {
+                text = "🗑"; textSize = 17f
+                background = rounded(Color.rgb(255, 235, 235), 12)
+                contentDescription = t("امسح المحادثة", "Delete chat")
+                setOnClickListener { confirmDeleteChat(c.optLong("id"), c.optString("title", t("محادثة", "Chat"))) }
+            }, LinearLayout.LayoutParams(dp(52), dp(50)).apply { marginStart = dp(6) })
+            drawer.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(dp(12), dp(4), dp(12), dp(4))
+            })
+        }
+        if (chats.length() > 0) {
+            drawerItem(t("🗑 مسح كل المحادثات", "🗑 Delete all chats")) { confirmDeleteAllChats() }
         }
 
         drawerHeader(t("الأدوات", "Tools"))
@@ -426,11 +456,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         drawerItem(t("التذكيرات", "Reminders")) { showReminders() }
 
         drawerHeader(t("الحساب والإعدادات", "Account & settings"))
-        drawerItem(t("تسجيل الدخول برقم التليفون", "Log in with phone number")) { showLogin() }
+        drawerItem(t("تسجيل الخروج", "Log out")) { logout() }
         drawerItem(t("الصفحة الشخصية", "Profile")) { showProfile() }
-        drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings() }
+drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings() }
+        drawerItem(t("🔊 تجربة الصوت", "🔊 Test voice")) { testVoice() }
         drawerItem(if (voiceOn) t("الصوت: شغال", "Sound: on") else t("الصوت: ساكت", "Sound: off")) {
             voiceOn = !voiceOn
+            prefs.edit().putBoolean("voice_on", voiceOn).apply()
             if (!voiceOn) tts?.stop()
             say(if (voiceOn) "الصوت بقى شغال." else "الصوت بقى ساكت.", speak = false)
         }
@@ -526,7 +558,130 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun confirmDeleteChat(id: Long, title: String) {
+        AlertDialog.Builder(this)
+            .setTitle(t("امسح المحادثة دي؟", "Delete this chat?"))
+            .setMessage(t("«$title» هتتمسح ومش هترجع.", "“$title” will be deleted permanently."))
+            .setPositiveButton(t("امسح", "Delete")) { _, _ -> deleteChat(id) }
+            .setNegativeButton(t("إلغاء", "Cancel"), null)
+            .show()
+    }
+
+    private fun deleteChat(id: Long) {
+        val chats = loadChats()
+        val kept = JSONArray()
+        for (i in 0 until chats.length()) {
+            val c = chats.getJSONObject(i)
+            if (c.optLong("id") != id) kept.put(c)
+        }
+        saveChats(kept)
+        if (id == currentChatId) {
+            currentChatId = 0
+            chatBox.removeAllViews()
+            if (kept.length() > 0) openChat(kept.getJSONObject(kept.length() - 1).optLong("id"))
+            else { ensureChat(); say(t("مسحت المحادثة، وبدأنا محادثة جديدة.", "Chat deleted; started a new one."), speak = false) }
+        }
+        buildDrawer()
+    }
+
+    private fun confirmDeleteAllChats() {
+        AlertDialog.Builder(this)
+            .setTitle(t("مسح كل المحادثات؟", "Delete all chats?"))
+            .setMessage(t("كل محادثاتك المحفوظة هتتمسح ومش هترجع. التذكيرات واسمك ورقمك مش هيتمسحوا.",
+                "All saved chats will be deleted permanently. Reminders, name and number stay."))
+            .setPositiveButton(t("امسح الكل", "Delete all")) { _, _ ->
+                saveChats(JSONArray())
+                currentChatId = 0
+                chatBox.removeAllViews()
+                ensureChat()
+                buildDrawer()
+                closeDrawer()
+                say(t("مسحت كل المحادثات، وبدأنا من جديد.", "All chats deleted; fresh start."), speak = false)
+            }
+            .setNegativeButton(t("إلغاء", "Cancel"), null)
+            .show()
+    }
+
     // ---------- تسجيل الدخول والصفحة الشخصية واللغة ----------
+
+    /** شاشة تسجيل دخول/إنشاء حساب برقم التليفون قبل الدخول، والجلسة ثابتة بعدها. */
+    private fun showLoginGate() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(cream)
+            setPadding(dp(28), dp(40), dp(28), dp(28))
+        }
+        root.addView(ImageView(this).apply {
+            setImageResource(R.drawable.rafiq)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(150), dp(150)))
+        root.addView(TextView(this).apply {
+            text = t("أهلًا بيك في رفيق", "Welcome to Rafiq")
+            textSize = 26f; setTextColor(ink); typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
+        })
+        root.addView(TextView(this).apply {
+            text = t("سجّل دخولك أو اعمل حساب جديد برقم موبايلك", "Log in or create an account with your mobile number")
+            textSize = 16f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(20))
+        })
+        val nameField = EditText(this).apply {
+            hint = t("اسمك", "Your name"); textSize = 18f
+            background = rounded(Color.WHITE, 14); setPadding(dp(16), dp(14), dp(16), dp(14))
+            setText(prefs.getString("name", "") ?: "")
+        }
+        root.addView(nameField, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(6), 0, dp(6)) })
+        val phoneField = EditText(this).apply {
+            hint = t("رقم الموبايل (مثال: 01xxxxxxxxx)", "Mobile number")
+            textSize = 18f; inputType = android.text.InputType.TYPE_CLASS_PHONE
+            background = rounded(Color.WHITE, 14); setPadding(dp(16), dp(14), dp(16), dp(14))
+            setText(prefs.getString("phone", "") ?: "")
+        }
+        root.addView(phoneField, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(6), 0, dp(6)) })
+        val error = TextView(this).apply {
+            textSize = 15f; setTextColor(Color.rgb(200, 40, 40)); gravity = Gravity.CENTER
+        }
+        root.addView(error)
+        root.addView(Button(this).apply {
+            text = t("دخول / إنشاء حساب", "Log in / Create account")
+            textSize = 19f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            background = rounded(green, 16)
+            setOnClickListener {
+                val phone = phoneField.text.toString().trim().filter { it.isDigit() || it == '+' }
+                val nm = nameField.text.toString().trim()
+                if (phone.filter { it.isDigit() }.length < 10) {
+                    error.text = t("اكتب رقم موبايل كامل وجرّب تاني", "Enter a full mobile number")
+                    return@setOnClickListener
+                }
+                prefs.edit().putString("phone", phone)
+                    .apply { if (nm.isNotEmpty()) putString("name", nm) }
+                    .putBoolean("logged_in", true).apply()
+                startMain()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(60)).apply { setMargins(0, dp(14), 0, dp(10)) })
+        root.addView(TextView(this).apply {
+            text = t("كود التحقق هيوصلك على تليجرام من بوت رفيق أول ما يجهز البوت المنفصل؛ لحد ما يجهز حسابك محفوظ على موبايلك وجلسة دخولك ثابتة، ومش هنعمل كود شكلي.",
+                "The verification code will arrive on Telegram from the Rafiq bot once it is ready; until then your account is saved on your phone with a persistent session — no fake code.")
+            textSize = 14f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.3f)
+        })
+        root.addView(TextView(this).apply {
+            text = t("رفيق — الإصدار $versionName", "Rafiq — version $versionName")
+            textSize = 13f; setTextColor(Color.GRAY); gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, 0)
+        })
+        setContentView(ScrollView(this).apply { setBackgroundColor(cream); addView(root) })
+    }
+
+    private fun logout() {
+        prefs.edit().putBoolean("logged_in", false).apply()
+        try { stopService(Intent(this, WakeService::class.java)) } catch (e: Exception) { }
+        prefs.edit().putBoolean("wake_on", false).apply()
+        recreate()
+    }
+
     private fun showLogin() {
         val phoneField = EditText(this).apply {
             hint = t("رقم موبايلك (مثال: 01xxxxxxxxx)", "Your mobile number")
@@ -743,10 +898,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         replyCard.text = text
         bubble(text, mine = false)
         setMood(mood, "بيتكلم معاك")
-        if (speak && voiceOn && ttsReady) {
+        if (speak && voiceOn && !ttsReady) {
+            pendingSpeech = text
+            handler.postDelayed({ setMood(Mood.IDLE, "أنا سامعك") }, 1800)
+        } else if (speak && voiceOn && ttsReady) {
             setMood(Mood.SPEAKING, "بيتكلم معاك")
             EchoGuard.markSpeaking(text)
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "reply")
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, speechParams(), "reply")
             handler.postDelayed({ setMood(Mood.IDLE, "أنا سامعك") }, (text.length * 90L).coerceIn(1500, 9000))
         } else {
             handler.postDelayed({ setMood(Mood.IDLE, "أنا سامعك") }, 1800)
@@ -765,6 +923,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 @Deprecated("deprecated") override fun onError(id: String?) { EchoGuard.markSpeechDone() }
             })
             ttsReady = true
+            pendingSpeech?.let { txt ->
+                pendingSpeech = null
+                if (voiceOn) { EchoGuard.markSpeaking(txt); tts?.speak(txt, TextToSpeech.QUEUE_FLUSH, speechParams(), "reply") }
+            }
+        }
+    }
+
+    private fun speechParams(): Bundle = Bundle().apply {
+        putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC)
+    }
+
+    /** تجربة صوت واضحة: تشغّل الصوت وتقول حالته لو المحرك مش جاهز. */
+    private fun testVoice() {
+        voiceOn = true
+        prefs.edit().putBoolean("voice_on", true).apply()
+        if (!ttsReady) {
+            say(t("محرك الصوت لسه بيجهز، استنى ثواني وجرّب تجربة الصوت تاني. لو فضل كده، فعّل خدمة تحويل النص لكلام من إعدادات الموبايل.",
+                "Voice engine is still starting; wait a few seconds and test again."), speak = false)
+            tts = TextToSpeech(this, this)
+            return
+        }
+        applyVoiceSettings()
+        val phrase = "أهلًا بيك يا ${prefs.getString("name", "صاحبي")}، أنا رفيق وده صوتي بالمصري. لو سامعني يبقى الصوت شغال تمام."
+        EchoGuard.markSpeaking(phrase)
+        val r = tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, speechParams(), "test")
+        if (r != TextToSpeech.SUCCESS) {
+            say(t("الصوت مش راضي يشتغل على الموبايل ده. جرّب تختار صوت تاني من إعدادات الصوت، واتأكد إن صوت الميديا مش مكتوم.",
+                "Voice failed to start. Try another voice and check media volume."), speak = false)
         }
     }
 
@@ -773,11 +959,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val t = tts ?: return
         val eg = Locale("ar", "EG")
         t.language = if (t.isLanguageAvailable(eg) >= 0) eg else Locale("ar")
+        try {
+            t.setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        } catch (e: Exception) { }
         val savedVoice = prefs.getString("voice_name", null)
         if (savedVoice != null) {
             try {
-                t.voices?.firstOrNull { it.name == savedVoice }?.let { t.voice = it }
-            } catch (e: Exception) { }
+                val v = t.voices?.firstOrNull { it.name == savedVoice && it.locale.language == "ar" }
+                if (v != null) t.voice = v else prefs.edit().remove("voice_name").apply()
+            } catch (e: Exception) { prefs.edit().remove("voice_name").apply() }
         }
         t.setPitch(prefs.getInt("voice_pitch", 100) / 100f)
         t.setSpeechRate(prefs.getInt("voice_rate", 95) / 100f)
