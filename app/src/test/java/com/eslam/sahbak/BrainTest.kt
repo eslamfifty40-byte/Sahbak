@@ -162,4 +162,10 @@ class BrainTest {
         assertTrue(Brain.isEgyptianVoice("ar-eg-x-arc-local", ""))
         assertFalse(Brain.isEgyptianVoice("ar-x-ara-local", ""))
     }
+
+    @Test fun startupBeforeMainUiDoesNotRefresh() {
+        // شاشة الدخول: onResume بيتنادى قبل بناء الشاشة الرئيسية، فمفيش تحديث عناصر
+        assertFalse(Brain.shouldRefreshUi(false))
+        assertTrue(Brain.shouldRefreshUi(true))
+    }
 }

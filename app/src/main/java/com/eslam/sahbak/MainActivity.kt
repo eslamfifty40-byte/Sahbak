@@ -73,7 +73,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("sahbak", MODE_PRIVATE) }
-    private val versionName = "1.0.7"
+    private val versionName = "1.0.8"
+    private var uiReady = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -90,6 +91,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun startMain() {
         buildUi()
+        uiReady = true
         requestPermissionsIfNeeded()
         refreshGreeting()
         refreshRemindersCard()
@@ -790,6 +792,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
     }
 
     private fun refreshGreeting() {
+        if (!Brain.shouldRefreshUi(uiReady)) return
         val name = prefs.getString("name", null)
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val salutation = if (hour < 12) "صباح الخير" else "مساء الخير"
@@ -797,6 +800,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
     }
 
     private fun refreshRemindersCard() {
+        if (!Brain.shouldRefreshUi(uiReady)) return
         val arr = JSONArray(prefs.getString("reminders", "[]"))
         val now = System.currentTimeMillis()
         val upcoming = mutableListOf<Pair<Long, String>>()
@@ -909,11 +913,13 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
     }
 
     private fun setMood(mood: Mood, status: String) {
+        if (!uiReady) return
         character.mood = mood
         statusLine.text = status
     }
 
     private fun say(text: String, speak: Boolean = true, mood: Mood = Mood.HAPPY) {
+        if (!uiReady) { if (speak && voiceOn) pendingSpeech = text; return }
         replyCard.text = text
         bubble(text, mine = false)
         setMood(mood, "بيتكلم معاك")
@@ -1824,7 +1830,7 @@ drawerItem(t("إعدادات الصوت", "Voice settings")) { showVoiceSettings
                             done += read
                             if (total > 0) {
                                 val pct = (done * 100 / total).toInt()
-                                handler.post { statusLine.text = "بيحمّل التحديث: $pct%" }
+                                handler.post { if (uiReady) statusLine.text = "بيحمّل التحديث: $pct%" }
                             }
                         }
                     }
